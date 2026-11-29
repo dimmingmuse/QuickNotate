@@ -37,8 +37,12 @@ button[aria-expanded=true]{border-color:var(--acc)}
 .tools button{border:0;border-radius:0;gap:6px}
 .tools button+button{border-left:1px solid var(--line)}
 .tools button[aria-pressed=true]{background:var(--mat);font-weight:600}
-.tools svg{width:18px;height:18px}
+.tools svg{width:18px;height:18px;flex:none}
+@media(max-width:600px){.tools button{padding:0 8px;gap:4px;font-size:13.5px}}
+@media(max-width:400px){.tools .tl{display:none}.tools button{padding:0 12px}}
 #ov.cap{cursor:text}
+#ov.sel{cursor:default}
+.ghost{visibility:hidden} /* keeps its space so the image doesn't jump when controls hide */
 .cropbtn{min-height:44px;padding:0 18px}
 [hidden]{display:none!important}
 #ed{position:absolute;margin:0;border:0;outline:1.5px dashed #1a73e8;outline-offset:3px;background:transparent;resize:none;overflow:hidden;text-align:center;white-space:pre-wrap;z-index:2;box-sizing:border-box}
@@ -83,10 +87,11 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-bottom-width
   <button id="del" title="Delete selected item (Del)" disabled>Delete</button>
   <button id="clear" title="Remove everything you added">Clear all</button>
   <div class="tools" role="group" aria-label="Tool">
-    <button id="tArrow" aria-pressed="true" title="Arrow tool (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 7.6 16.2l-2-2L3 21l6.8-2.6-2-2L22 5z" fill="currentColor"/></svg>Arrow</button>
-    <button id="tCap" aria-pressed="false" title="Caption tool (C)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 5 1-5H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z" fill="currentColor"/><path d="M7 8h10M7 12h7" stroke="var(--panel)" stroke-width="2" stroke-linecap="round"/></svg>Caption</button>
-    <button id="tHide" aria-pressed="false" title="Blur or cover an area (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4" fill="currentColor" opacity=".3"/><rect x="2.5" y="5" width="19" height="14" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6.5 10h11M6.5 14h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".55"/></svg>Redact</button>
-    <button id="tCrop" aria-pressed="false" title="Crop the image (X)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg>Crop</button>
+    <button id="tSel" aria-label="Select" aria-pressed="false" title="Select and move anything (V)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 2.5v17.2l4.6-4.4 3 6.6 3-1.4-3-6.4h6.4z" fill="currentColor"/></svg><span class="tl">Select</span></button>
+    <button id="tArrow" aria-label="Arrow" aria-pressed="true" title="Arrow tool (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 7.6 16.2l-2-2L3 21l6.8-2.6-2-2L22 5z" fill="currentColor"/></svg><span class="tl">Arrow</span></button>
+    <button id="tCap" aria-label="Caption" aria-pressed="false" title="Caption tool (C)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 5 1-5H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z" fill="currentColor"/><path d="M7 8h10M7 12h7" stroke="var(--panel)" stroke-width="2" stroke-linecap="round"/></svg><span class="tl">Caption</span></button>
+    <button id="tHide" aria-label="Redact" aria-pressed="false" title="Blur or cover an area (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4" fill="currentColor" opacity=".3"/><rect x="2.5" y="5" width="19" height="14" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6.5 10h11M6.5 14h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".55"/></svg><span class="tl">Redact</span></button>
+    <button id="tCrop" aria-label="Crop" aria-pressed="false" title="Crop the image (X)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 2v14a2 2 0 0 0 2 2h14M18 22V8a2 2 0 0 0-2-2H2" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"/></svg><span class="tl">Crop</span></button>
   </div>
   <button id="cropCancel" class="cropbtn" hidden title="Cancel crop (Esc or Back)">Cancel</button>
   <button id="cropApply" class="cropbtn primary" hidden title="Apply crop (Enter)">Apply crop</button>
@@ -150,8 +155,10 @@ const HINTS={
   arrow:'Drag from the tail to the point to draw an arrow. Click an arrow to select it, drag its ends to reshape it, or drag the middle to move it. <kbd>[</kbd> <kbd>]</kbd> change size, <kbd>Del</kbd> removes the selected arrow.',
   caption:'Click to place a caption, or drag from the spot you are pointing at. Type, then click outside to finish. Click a caption again to edit its text; drag its tail dot to aim it. <kbd>[</kbd> <kbd>]</kbd> change size.',
   hide:'Drag a box over what you want to hide, then pick Blur or a solid color. Drag a corner to resize, or the middle to move it. <kbd>Del</kbd> removes the selected box.',
+  select:'Click any arrow, caption or redact box to select it. Drag to move it, drag its handles to reshape it, or change its color and size above. <kbd>Del</kbd> removes it.',
   crop:'Drag over the area you want to keep, then adjust the edges or corners. <kbd>Enter</kbd> applies, <kbd>Esc</kbd> cancels. Choosing another tool also applies the crop.'};
-function ctxRows(){const k=ctxKind();$('hint').innerHTML=HINTS[k]||'';
+function ctxRows(){const k=ctxKind();$('hint').innerHTML=HINTS[tool==='select'||tool==='crop'?tool:k]||'';
+  const noStyle=tool==='crop'||(tool==='select'&&sel<0);for(const el of [document.querySelector('.size'),$('swatches'),$('more')]){el.hidden=tool==='crop';el.classList.toggle('ghost',noStyle)}if(noStyle&&!$('set').hidden)showPanel(false);
   for(const el of document.querySelectorAll('[data-ctx]'))el.hidden=!el.dataset.ctx.split(' ').includes(k);
   if(k!==lastKind){lastKind=k;drawSwatches()}syncUI()}
 
@@ -367,13 +374,14 @@ function loadBlob(blob){
 
 function pt(e){const r=ov.getBoundingClientRect(),s=cv.width/r.width;return{x:(e.clientX-r.left)*s,y:(e.clientY-r.top)*s}}
 function segDist(p,a){const dx=a.x2-a.x1,dy=a.y2-a.y1,l2=dx*dx+dy*dy;let t=l2?((p.x-a.x1)*dx+(p.y-a.y1)*dy)/l2:0;t=Math.max(0,Math.min(1,t));return Math.hypot(p.x-a.x1-t*dx,p.y-a.y1-t*dy)}
+const canPick=a=>tool==='select'||kindOf(a)===tool;
 function hit(p){
   const s=scale();
-  if(sel>=0){const a=arrows[sel];
+  if(sel>=0&&arrows[sel]&&canPick(arrows[sel])){const a=arrows[sel];
     if(isCap(a)){if(Math.hypot(p.x-a.tx,p.y-a.ty)<12*s)return{i:sel,part:'tip'}}
     else if(kindOf(a)==='hide'){const c=corners(rectOf(a)).findIndex(([x,y])=>Math.hypot(p.x-x,p.y-y)<12*s);if(c>=0)return{i:sel,part:'c'+c}}
     else{if(Math.hypot(p.x-a.x1,p.y-a.y1)<12*s)return{i:sel,part:'1'};if(Math.hypot(p.x-a.x2,p.y-a.y2)<12*s)return{i:sel,part:'2'}}}
-  for(let i=arrows.length-1;i>=0;i--){const a=arrows[i];
+  for(let i=arrows.length-1;i>=0;i--){const a=arrows[i];if(!canPick(a))continue;
     if(isCap(a)){const L=layout(a),m=4*s;
       if(p.x>L.x-m&&p.x<L.x+L.w+m&&p.y>L.y-m&&p.y<L.y+L.h+m)return{i,part:'body'};
       if(tailShows(a,L)&&segDist(p,{x1:a.x,y1:a.y,x2:a.tx,y2:a.ty})<Math.max(L.fs*0.35,8*s))return{i,part:'body'}}
@@ -388,13 +396,14 @@ ov.addEventListener('pointerdown',e=>{
   if(editing){finishEdit();drag=null;return} // a click outside the text box just finishes typing
   ov.setPointerCapture(e.pointerId);const p=pt(e),h=hit(p);
   if(h){const wasSel=sel===h.i;sel=h.i;drag={mode:h.part,start:p,orig:{...arrows[h.i]},moved:false,wasSel};for(const k of KEYS[kindOf(arrows[h.i])])style[k]=arrows[h.i][k]??DEF[k];saveStyle();syncUI()}
+  else if(tool==='select'){sel=-1;drag=null}
   else{sel=-1;drag={mode:tool==='caption'?'newcap':tool==='hide'?'newhide':'new',start:p,moved:false}}
   render();btns();
 });
 ov.addEventListener('pointermove',e=>{
   const p=pt(e);
   if(tool==='crop'){if(cropDrag){cropMove(p);renderOv()}else ov.style.cursor=CURSOR[cropHit(p)];return}
-  if(!drag){const h=hit(p);ov.className=h?(h.part==='body'?'move':'end'):(tool==='caption'?'cap':'');return}
+  if(!drag){const h=hit(p);ov.className=h?(h.part==='body'?'move':'end'):(tool==='caption'?'cap':tool==='select'?'sel':'');return}
   const dx=p.x-drag.start.x,dy=p.y-drag.start.y;
   if(!drag.moved){if(Math.hypot(dx,dy)<3*scale())return;drag.moved=true;snap();
     if(drag.mode==='new'){arrows.push({...pick(style,'arrow'),u:U,x1:drag.start.x,y1:drag.start.y,x2:p.x,y2:p.y});sel=arrows.length-1}
@@ -434,10 +443,10 @@ ov.addEventListener('dblclick',e=>{const h=hit(pt(e));if(h&&isCap(arrows[h.i])&&
 function setTool(t){finishEdit();
   if(tool==='crop'&&t!=='crop'){if(!cropCancelling)bakeCrop();leaveCrop()}
   if(t==='crop'&&tool!=='crop'){prevTool=tool;tool=t;enterCrop()}else tool=t;
-  $('tArrow').setAttribute('aria-pressed',t==='arrow');$('tCap').setAttribute('aria-pressed',t==='caption');$('tHide').setAttribute('aria-pressed',t==='hide');$('tCrop').setAttribute('aria-pressed',t==='crop');
-  const c=t==='crop';for(const el of [document.querySelector('.size'),$('swatches'),$('more')])el.hidden=c;$('cropApply').hidden=$('cropCancel').hidden=!c;
-  ov.className=t==='caption'?'cap':'';if(sel>=0)sel=-1;render();btns()}
-$('tArrow').onclick=()=>setTool('arrow');$('tCap').onclick=()=>setTool('caption');$('tHide').onclick=()=>setTool('hide');$('tCrop').onclick=()=>setTool(tool==='crop'?prevTool:'crop');
+  $('tArrow').setAttribute('aria-pressed',t==='arrow');$('tCap').setAttribute('aria-pressed',t==='caption');$('tHide').setAttribute('aria-pressed',t==='hide');$('tCrop').setAttribute('aria-pressed',t==='crop');$('tSel').setAttribute('aria-pressed',t==='select');
+  const c=t==='crop';$('cropApply').hidden=$('cropCancel').hidden=!c;
+  ov.className=t==='caption'?'cap':t==='select'?'sel':'';if(sel>=0)sel=-1;render();btns()}
+$('tSel').onclick=()=>setTool('select');$('tArrow').onclick=()=>setTool('arrow');$('tCap').onclick=()=>setTool('caption');$('tHide').onclick=()=>setTool('hide');$('tCrop').onclick=()=>setTool(tool==='crop'?prevTool:'crop');
 $('cropApply').onclick=applyCrop;$('cropCancel').onclick=cancelCrop;
 function doUndo(){finishEdit();if(!undo.length)return;redo.push(state());restore(undo.pop());sel=-1;render();btns()}
 function doRedo(){finishEdit();if(!redo.length)return;undo.push(state());restore(redo.pop());sel=-1;render();btns()}
@@ -516,6 +525,7 @@ document.addEventListener('keydown',e=>{
   else if(tool==='crop'&&e.key==='Enter'){e.preventDefault();applyCrop()}
   else if(tool==='crop'&&e.key==='Escape'){e.preventDefault();cancelCrop()}
   else if((e.key==='Delete'||e.key==='Backspace')&&sel>=0){e.preventDefault();doDel()}
+  else if(!m&&k==='v'){setTool('select')}
   else if(!m&&k==='a'){setTool('arrow')}
   else if(!m&&k==='c'){setTool('caption')}
   else if(!m&&k==='r'){setTool('hide')}
