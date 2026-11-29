@@ -102,6 +102,7 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-bottom-width
     <div class="grid">
       <label class="row" data-ctx="arrow caption hide">Color <input type="color" id="color" value="#f7ac08"></label>
       <label data-ctx="arrow">Head size <output id="o_hs"></output><input type="range" id="hs" min="0.6" max="2" step="0.05"></label>
+      <label class="row" data-ctx="caption" hidden>Box outline <input type="checkbox" id="ol"></label>
       <label data-ctx="caption" hidden>Tail width <output id="o_tw"></output><input type="range" id="tw" min="0.3" max="2.5" step="0.05"></label>
       <label data-ctx="hide" hidden>Corner roundness <output id="o_hr"></output><input type="range" id="hr" min="0" max="60" step="1"></label>
       <label class="row" data-ctx="arrow caption">Drop shadow <input type="checkbox" id="sh"></label>
@@ -117,13 +118,13 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-bottom-width
   <div class="stage" id="stage"><canvas id="cv"></canvas><canvas id="ov"></canvas><textarea id="ed" hidden spellcheck="true" aria-label="Caption text"></textarea></div>
   <div class="drop">Drop image to annotate</div>
 </main>
-<div class="hint">Paste a screenshot with <kbd>Ctrl</kbd>+<kbd>V</kbd>, drop a file, or tap Open image. Arrow: drag from tail to point. Caption: click to place, or drag from the spot to point at; type, then click outside. Click a caption again to edit; drag its tail dot to aim. Redact: drag a box, then pick Blur or a solid color. Crop: drag over the area to keep, adjust the edges, then Apply. <kbd>A</kbd>/<kbd>C</kbd>/<kbd>R</kbd>/<kbd>X</kbd> tools, <kbd>[</kbd> <kbd>]</kbd> size.</div>
+<div class="hint" id="hint" aria-live="polite"></div>
 <div id="msg" role="status"></div>
 <script>
 {
-const DEF={color:'#f7ac08',w:10,hs:1,tw:1,sh:true,sd:4,sa:90,sb:5,so:0.5,hm:'blur',bs:12,hr:14};
+const DEF={color:'#f7ac08',w:10,hs:1,tw:1,ol:false,sh:true,sd:4,sa:90,sb:5,so:0.5,hm:'blur',bs:12,hr:14};
 // which style settings each kind of item carries
-const KEYS={arrow:['color','w','hs','sh','sd','sa','sb','so'],caption:['color','w','tw','sh','sd','sa','sb','so'],hide:['hm','bs','hr']};
+const KEYS={arrow:['color','w','hs','sh','sd','sa','sb','so'],caption:['color','w','tw','ol','sh','sd','sa','sb','so'],hide:['hm','bs','hr']};
 const kindOf=a=>a?(a.t||'arrow'):null;
 const pick=(o,kind)=>Object.fromEntries(KEYS[kind].map(k=>[k,o[k]??DEF[k]]));
 let style={...DEF};
@@ -131,6 +132,8 @@ try{Object.assign(style,JSON.parse(localStorage.getItem('arrowStyle')||'{}'))}ca
 const cv=document.getElementById('cv'),ov=document.getElementById('ov'),ctx=cv.getContext('2d'),octx=ov.getContext('2d');
 const $=id=>document.getElementById(id);
 let img=null,arrows=[],sel=-1,undo=[],redo=[],drag=null,tool='arrow',editing=null,edState=null;
+// Image scale: big photos and hi-res screenshots get proportionally bigger marks. Each item keeps the scale it was made with (u).
+let U=1;
 const ed=document.getElementById('ed');
 
 function toast(t){const m=$('msg');m.textContent=t;m.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>m.classList.remove('show'),2600)}
@@ -142,7 +145,13 @@ function btns(){$('undo').disabled=!undo.length;$('redo').disabled=!redo.length;
 function ctxKind(){return sel>=0&&arrows[sel]?kindOf(arrows[sel]):(tool==='hide'?'hide':tool)}
 function sizeKey(){return ctxKind()==='hide'?'bs':'w'}
 let lastKind=null;
-function ctxRows(){const k=ctxKind();
+// Instructions for whatever you're doing right now: the selected item's kind, or the current tool.
+const HINTS={
+  arrow:'Drag from the tail to the point to draw an arrow. Click an arrow to select it, drag its ends to reshape it, or drag the middle to move it. <kbd>[</kbd> <kbd>]</kbd> change size, <kbd>Del</kbd> removes the selected arrow.',
+  caption:'Click to place a caption, or drag from the spot you are pointing at. Type, then click outside to finish. Click a caption again to edit its text; drag its tail dot to aim it. <kbd>[</kbd> <kbd>]</kbd> change size.',
+  hide:'Drag a box over what you want to hide, then pick Blur or a solid color. Drag a corner to resize, or the middle to move it. <kbd>Del</kbd> removes the selected box.',
+  crop:'Drag over the area you want to keep, then adjust the edges or corners. <kbd>Enter</kbd> applies, <kbd>Esc</kbd> cancels. Choosing another tool also applies the crop.'};
+function ctxRows(){const k=ctxKind();$('hint').innerHTML=HINTS[k]||'';
   for(const el of document.querySelectorAll('[data-ctx]'))el.hidden=!el.dataset.ctx.split(' ').includes(k);
   if(k!==lastKind){lastKind=k;drawSwatches()}syncUI()}
 
@@ -157,7 +166,7 @@ function arrowPath(c,a){
   c.lineTo(bx-nx*hw,by-ny*hw);c.lineTo(bx-nx*H/2,by-ny*H/2);c.closePath();return true;
 }
 function shadow(c,a){if(a.sh){const r=a.sa*Math.PI/180;c.shadowColor=`rgba(0,0,0,${a.so})`;c.shadowOffsetX=Math.cos(r)*a.sd;c.shadowOffsetY=Math.sin(r)*a.sd;c.shadowBlur=a.sb}}
-function drawArrow(c,a){
+function drawArrow(c,a){const k=a.u||1;a={...a,w:a.w*k,sd:a.sd*k,sb:a.sb*k};
   c.save();shadow(c,a);
   if(arrowPath(c,a)){c.fillStyle=a.color;c.fill()}
   c.restore();
@@ -167,9 +176,11 @@ function drawArrow(c,a){
 const FONT='system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
 const isCap=a=>a&&a.t==='caption';
 function lum(hex){const n=parseInt(hex.slice(1),16);return 0.2126*(n>>16&255)/255+0.7152*(n>>8&255)/255+0.0722*(n&255)/255}
+function edgeColor(hex){const n=parseInt(hex.slice(1),16),r=n>>16&255,g=n>>8&255,b=n&255,dark=lum(hex)<0.15,f=dark?0.3:0.76,m=v=>Math.round(dark?v+(255-v)*f:v*f);return`rgb(${m(r)},${m(g)},${m(b)})`}
 function textColor(c){return lum(c.color)>0.55?'#1d1e20':'#ffffff'}
 function layout(c){
-  const fs=Math.round(8+c.w),pad=fs*0.65,padY=fs*0.45,lh=Math.round(fs*1.3),maxW=fs*16;
+  // text grows faster above the default size so the top of the slider is properly big
+  const fs=Math.round((8+c.w+Math.max(0,c.w-10)*1.5)*(c.u||1)),pad=fs*0.65,padY=fs*0.45,lh=Math.round(fs*1.3),maxW=fs*16;
   ctx.save();ctx.font=`600 ${fs}px ${FONT}`;const lines=[];
   for(const para of String(c.text||'').split('\n')){
     let line='';
@@ -194,7 +205,12 @@ function captionPath(c,L){
 }
 function drawCaption(g,c){
   const L=layout(c),p=captionPath(c,L);
-  g.save();shadow(g,c);g.fillStyle=c.color;g.fill(p);g.restore();
+  const k=c.u||1;g.save();shadow(g,{...c,sd:c.sd*k,sb:c.sb*k});g.fillStyle=c.color;g.fill(p);g.restore();
+  if(c.ol===true){
+    // optional outline around the rounded box only (drawn over the tail's base, so the box reads as its own shape)
+    const bw=Math.max(1,Math.sqrt(L.fs)/3.4),box=new Path2D();box.roundRect(L.x+bw/2,L.y+bw/2,L.w-bw,L.h-bw,Math.max(0,L.r-bw/2));
+    g.save();g.lineWidth=bw;g.strokeStyle=edgeColor(c.color);g.stroke(box);g.restore();
+  }
   if(editing===c)return;
   g.save();g.fillStyle=textColor(c);g.font=`600 ${L.fs}px ${FONT}`;g.textBaseline='middle';g.textAlign='center';
   L.lines.forEach((l,i)=>g.fillText(l,c.x,L.y+L.padY+i*L.lh+L.lh/2));g.restore();
@@ -205,15 +221,15 @@ const tmp=document.createElement('canvas'),tctx=tmp.getContext('2d'),small=docum
 const filterOK=(()=>{try{tctx.filter='blur(2px)';const ok=tctx.filter==='blur(2px)';tctx.filter='none';return ok}catch(e){return false}})();
 function rectOf(h){return{x:Math.min(h.x,h.x+h.w),y:Math.min(h.y,h.y+h.h),w:Math.abs(h.w),h:Math.abs(h.h)}}
 function drawHide(g,h){
-  const b=rectOf(h);if(b.w<1||b.h<1)return;const r=Math.min(h.hr,b.w/2,b.h/2);
+  const b=rectOf(h);if(b.w<1||b.h<1)return;const k=h.u||1,bs=h.bs*k,r=Math.min(h.hr*k,b.w/2,b.h/2);
   g.save();g.beginPath();g.roundRect(b.x,b.y,b.w,b.h,r);
   if(h.hm!=='blur'){g.fillStyle=h.hm;g.fill();g.restore();return}
   g.clip();
-  const m=Math.ceil(h.bs*2.5),sx=Math.max(0,Math.floor(b.x-m)),sy=Math.max(0,Math.floor(b.y-m)),ex=Math.min(cv.width,Math.ceil(b.x+b.w+m)),ey=Math.min(cv.height,Math.ceil(b.y+b.h+m)),tw=ex-sx,th=ey-sy;
+  const m=Math.ceil(bs*2.5),sx=Math.max(0,Math.floor(b.x-m)),sy=Math.max(0,Math.floor(b.y-m)),ex=Math.min(cv.width,Math.ceil(b.x+b.w+m)),ey=Math.min(cv.height,Math.ceil(b.y+b.h+m)),tw=ex-sx,th=ey-sy;
   if(tw<1||th<1){g.restore();return}
   tmp.width=tw;tmp.height=th;tctx.drawImage(cv,sx,sy,tw,th,0,0,tw,th);
-  if(filterOK){g.filter=`blur(${h.bs}px)`;g.drawImage(tmp,sx,sy);g.drawImage(tmp,sx,sy)}
-  else{const k=Math.max(2,h.bs/1.5);small.width=Math.max(1,Math.round(tw/k));small.height=Math.max(1,Math.round(th/k));
+  if(filterOK){g.filter=`blur(${bs}px)`;g.drawImage(tmp,sx,sy);g.drawImage(tmp,sx,sy)}
+  else{const d=Math.max(2,bs/1.5);small.width=Math.max(1,Math.round(tw/d));small.height=Math.max(1,Math.round(th/d));
     sctx.imageSmoothingQuality='high';sctx.drawImage(tmp,0,0,small.width,small.height);g.imageSmoothingQuality='high';g.drawImage(small,sx,sy,tw,th)}
   g.restore();
 }
@@ -338,13 +354,14 @@ function demo(){
   setSize(960,540);const c=document.createElement('canvas');c.width=960;c.height=540;const g=c.getContext('2d');
   g.fillStyle='#fff';g.fillRect(0,0,960,540);
   g.strokeStyle='#c4c7cc';g.lineWidth=3;g.setLineDash([14,10]);g.beginPath();g.roundRect(40,40,880,460,18);g.stroke();
-  g.fillStyle='#5f6368';g.font='600 40px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('Paste here (Ctrl-V)',480,270);
+  g.fillStyle='#5f6368';g.font='600 40px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('Paste here (Ctrl-V)',480,250);
+  g.font='26px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';g.fillStyle='#80868b';g.fillText('or drop an image file here',480,305);
   img=c;arrows=[];sel=-1;undo=[];redo=[];render();btns();
 }
 function loadBlob(blob){
   if(!blob||!/^image\//.test(blob.type))return toast('That file is not an image');
   const u=URL.createObjectURL(blob),im=new Image();
-  im.onload=()=>{img=im;setSize(im.naturalWidth,im.naturalHeight);if(tool==='crop')crop=null;arrows=[];sel=-1;undo=[];redo=[];render();btns();toast(tool==='caption'?'Click to add a caption':'Drag from tail to point to draw an arrow')};
+  im.onload=()=>{img=im;U=Math.max(1,Math.max(im.naturalWidth,im.naturalHeight)/1000);setSize(im.naturalWidth,im.naturalHeight);if(tool==='crop')crop=null;arrows=[];sel=-1;undo=[];redo=[];render();btns();toast(tool==='caption'?'Click to add a caption':'Drag from tail to point to draw an arrow')};
   im.onerror=()=>toast('Could not open that image');im.src=u;
 }
 
@@ -361,10 +378,10 @@ function hit(p){
       if(p.x>L.x-m&&p.x<L.x+L.w+m&&p.y>L.y-m&&p.y<L.y+L.h+m)return{i,part:'body'};
       if(tailShows(a,L)&&segDist(p,{x1:a.x,y1:a.y,x2:a.tx,y2:a.ty})<Math.max(L.fs*0.35,8*s))return{i,part:'body'}}
     else if(kindOf(a)==='hide'){const b=rectOf(a);if(p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h)return{i,part:'body'}}
-    else if(segDist(p,a)<Math.max(a.w*a.hs*1.4,10*s))return{i,part:'body'}}
+    else if(segDist(p,a)<Math.max(a.w*a.hs*1.4*(a.u||1),10*s))return{i,part:'body'}}
   return null;
 }
-function newCaption(x,y,tx,ty){return{t:'caption',...pick(style,'caption'),text:'',x,y,tx,ty}}
+function newCaption(x,y,tx,ty){return{t:'caption',...pick(style,'caption'),u:U,text:'',x,y,tx,ty}}
 ov.addEventListener('pointerdown',e=>{
   if(e.button>0)return;
   if(tool==='crop'){ov.setPointerCapture(e.pointerId);const p=pt(e);cropDrag={mode:cropHit(p),start:p,orig:crop?{...crop}:null};return}
@@ -380,9 +397,9 @@ ov.addEventListener('pointermove',e=>{
   if(!drag){const h=hit(p);ov.className=h?(h.part==='body'?'move':'end'):(tool==='caption'?'cap':'');return}
   const dx=p.x-drag.start.x,dy=p.y-drag.start.y;
   if(!drag.moved){if(Math.hypot(dx,dy)<3*scale())return;drag.moved=true;snap();
-    if(drag.mode==='new'){arrows.push({...pick(style,'arrow'),x1:drag.start.x,y1:drag.start.y,x2:p.x,y2:p.y});sel=arrows.length-1}
+    if(drag.mode==='new'){arrows.push({...pick(style,'arrow'),u:U,x1:drag.start.x,y1:drag.start.y,x2:p.x,y2:p.y});sel=arrows.length-1}
     if(drag.mode==='newcap'){arrows.push(newCaption(p.x,p.y,drag.start.x,drag.start.y));sel=arrows.length-1}
-    if(drag.mode==='newhide'){arrows.push({t:'hide',...pick(style,'hide'),x:drag.start.x,y:drag.start.y,w:0,h:0});sel=arrows.length-1}}
+    if(drag.mode==='newhide'){arrows.push({t:'hide',...pick(style,'hide'),u:U,x:drag.start.x,y:drag.start.y,w:0,h:0});sel=arrows.length-1}}
   const a=arrows[sel],o=drag.orig;
   if(drag.mode==='new'){a.x2=p.x;a.y2=p.y}
   else if(drag.mode==='newcap'){a.x=p.x;a.y=p.y}
@@ -430,7 +447,7 @@ $('clear').onclick=()=>{if(!arrows.length)return;snap();arrows=[];sel=-1;render(
 
 const fields=['w','hs','tw','hr','sd','sa','sb','so'];
 const fmt={w:v=>v+' px',hs:v=>Math.round(v*100)+'%',tw:v=>Math.round(v*100)+'%',hr:v=>v+' px',sd:v=>v+' px',sa:v=>v+'°',sb:v=>v+' px',so:v=>Math.round(v*100)+'%'};
-const COLORS=[['#f7ac08','Yellow'],['#e53935','Red'],['#1e88e5','Blue'],['#43a047','Green'],['#212121','Black'],['#ffffff','White']];
+const COLORS=[['#f7ac08','Yellow'],['#e53935','Red'],['#1e88e5','Blue'],['#43a047','Green'],['#8e24aa','Purple'],['#212121','Black'],['#ffffff','White']];
 const ICON=(()=>{const x1=20.5,y1=3.5,x2=3,y2=21,w=3.4,L=3*w,H=2.9*w,d=Math.hypot(x2-x1,y2-y1),ux=(x2-x1)/d,uy=(y2-y1)/d,nx=-uy,ny=ux,bx=x2-ux*L,by=y2-uy*L,h=w/2,f=n=>n.toFixed(2);
   return `M${f(x2)} ${f(y2)}L${f(bx+nx*H/2)} ${f(by+ny*H/2)}L${f(bx+nx*h)} ${f(by+ny*h)}L${f(x1+nx*h)} ${f(y1+ny*h)}A${h} ${h} 0 0 1 ${f(x1-nx*h)} ${f(y1-ny*h)}L${f(bx-nx*h)} ${f(by-ny*h)}L${f(bx-nx*H/2)} ${f(by-ny*H/2)}Z`})();
 const BUBBLE='M5 3.5h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7.5l-5.5 4.5 1-4.5H5a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3z';
@@ -446,7 +463,7 @@ function drawSwatches(){
 }
 $('swatches').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;applyStyle(ctxKind()==='hide'?'hm':'color',b.dataset.c);styleSnapped=false});
 function syncUI(){const hide=ctxKind()==='hide',sk=sizeKey();
-  $('color').value=hide?(style.hm==='blur'?'#212121':style.hm):style.color;$('sh').checked=style.sh;
+  $('color').value=hide?(style.hm==='blur'?'#212121':style.hm):style.color;$('sh').checked=style.sh;$('ol').checked=style.ol===true;
   for(const b of $('swatches').children)b.setAttribute('aria-pressed',b.dataset.c===swatchSel());
   fields.forEach(f=>{const v=f==='w'?style[sk]:style[f];$(f).value=v;$('o_'+f).textContent=fmt[f](v)});
   $('sizeLbl').textContent=hide?'Blur':'Size';$('w').disabled=hide&&style.hm!=='blur';
@@ -458,6 +475,7 @@ function applyStyle(k,v){style[k]=v;saveStyle();syncUI();
 fields.forEach(f=>{$(f).addEventListener('input',e=>applyStyle(f==='w'?sizeKey():f,parseFloat(e.target.value)));$(f).addEventListener('change',()=>styleSnapped=false)});
 $('color').addEventListener('input',e=>applyStyle(ctxKind()==='hide'?'hm':'color',e.target.value));$('color').addEventListener('change',()=>styleSnapped=false);
 $('sh').addEventListener('change',e=>{applyStyle('sh',e.target.checked);styleSnapped=false});
+$('ol').addEventListener('change',e=>{applyStyle('ol',e.target.checked);styleSnapped=false});
 $('reset').onclick=()=>{const had=sel>=0;if(had)snap();style={...DEF};saveStyle();syncUI();if(had){Object.assign(arrows[sel],pick(DEF,kindOf(arrows[sel])));render()}};
 
 function blob(){finishEdit();if(tool==='crop')setTool(prevTool);return new Promise(r=>{const s=sel;sel=-1;render();cv.toBlob(b=>{sel=s;renderOv();r(b)},'image/png')})}
