@@ -117,7 +117,7 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-bottom-width
   <div class="stage" id="stage"><canvas id="cv"></canvas><canvas id="ov"></canvas><textarea id="ed" hidden spellcheck="true" aria-label="Caption text"></textarea></div>
   <div class="drop">Drop image to annotate</div>
 </main>
-<div class="hint">Paste a screenshot with <kbd>Ctrl</kbd>+<kbd>V</kbd>, drop a file, or tap Open image. Arrow: drag from tail to point. Caption: click to place, or drag from the spot to point at; type, then click outside. Click a caption again to edit; drag its tail dot to aim. Redact: drag a box, then pick Blur or a solid color. Crop: drag the edges or draw a new box, then Apply. <kbd>A</kbd>/<kbd>C</kbd>/<kbd>R</kbd>/<kbd>X</kbd> tools, <kbd>[</kbd> <kbd>]</kbd> size.</div>
+<div class="hint">Paste a screenshot with <kbd>Ctrl</kbd>+<kbd>V</kbd>, drop a file, or tap Open image. Arrow: drag from tail to point. Caption: click to place, or drag from the spot to point at; type, then click outside. Click a caption again to edit; drag its tail dot to aim. Redact: drag a box, then pick Blur or a solid color. Crop: drag over the area to keep, adjust the edges, then Apply. <kbd>A</kbd>/<kbd>C</kbd>/<kbd>R</kbd>/<kbd>X</kbd> tools, <kbd>[</kbd> <kbd>]</kbd> size.</div>
 <div id="msg" role="status"></div>
 <script>
 {
@@ -136,7 +136,7 @@ const ed=document.getElementById('ed');
 function toast(t){const m=$('msg');m.textContent=t;m.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>m.classList.remove('show'),2600)}
 function state(){return{a:JSON.stringify(arrows),img}}
 function snap(){undo.push(state());if(undo.length>200)undo.shift();redo=[];btns()}
-function restore(st){arrows=JSON.parse(st.a);if(st.img!==img){img=st.img;if(img)setSize(img.naturalWidth||img.width,img.naturalHeight||img.height)}if(tool==='crop')crop=full()}
+function restore(st){arrows=JSON.parse(st.a);if(st.img!==img){img=st.img;if(img)setSize(img.naturalWidth||img.width,img.naturalHeight||img.height)}if(tool==='crop')crop=null}
 function btns(){$('undo').disabled=!undo.length;$('redo').disabled=!redo.length;$('del').disabled=sel<0;ctxRows()}
 // Head size for arrows, tail width for captions: follows the selected item, or the current tool when nothing is selected.
 function ctxKind(){return sel>=0&&arrows[sel]?kindOf(arrows[sel]):(tool==='hide'?'hide':tool)}
@@ -228,7 +228,7 @@ function corners(b){return[[b.x,b.y],[b.x+b.w,b.y],[b.x+b.w,b.y+b.h],[b.x,b.y+b.
 function handle(x,y,s){octx.beginPath();octx.arc(x,y,7*s,0,7);octx.fillStyle='#fff';octx.fill();octx.lineWidth=2.5*s;octx.stroke()}
 function renderOv(){
   octx.clearRect(0,0,ov.width,ov.height);
-  if(tool==='crop'&&crop)return drawCropOv();
+  if(tool==='crop'){cropBtns();if(crop)drawCropOv();return}
   if(sel<0||!arrows[sel]||editing)return;const a=arrows[sel],s=scale();
   octx.save();octx.setLineDash([5*s,4*s]);octx.lineWidth=1.5*s;octx.strokeStyle='#1a73e8';
   if(isCap(a)){const L=layout(a),m=5*s;octx.strokeRect(L.x-m,L.y-m,L.w+2*m,L.h+2*m);octx.setLineDash([]);handle(a.tx,a.ty,s)}
@@ -264,35 +264,43 @@ function drawCropOv(){
   octx.fillStyle='rgba(0,0,0,.7)';octx.beginPath();octx.roundRect(lx,ly,tw,th,6*s);octx.fill();
   octx.fillStyle='#fff';octx.textBaseline='middle';octx.fillText(t,lx+7*s,ly+th/2);octx.restore();
 }
-function cropHit(p){const s=scale(),r=crop;
+function cropBtns(){$('cropApply').disabled=!crop}
+function cropHit(p){const s=scale(),r=crop;if(!r)return'new';
   for(const [k,[x,y]] of Object.entries(cropPts(r)))if(Math.hypot(p.x-x,p.y-y)<24*s)return k;
   return(p.x>r.x&&p.x<r.x+r.w&&p.y>r.y&&p.y<r.y+r.h)?'move':'new'}
 const CURSOR={nw:'nwse-resize',se:'nwse-resize',ne:'nesw-resize',sw:'nesw-resize',n:'ns-resize',s:'ns-resize',e:'ew-resize',w:'ew-resize',move:'move',new:'crosshair'};
 function cropMove(p){
   const d=cropDrag,o=d.orig,W=cv.width,H=cv.height,dx=p.x-d.start.x,dy=p.y-d.start.y,cl=(v,a,b)=>Math.max(a,Math.min(b,v));
   if(d.mode==='move'){crop={x:cl(o.x+dx,0,W-o.w),y:cl(o.y+dy,0,H-o.h),w:o.w,h:o.h};return}
-  let L=o.x,T=o.y,Rr=o.x+o.w,B=o.y+o.h;
-  if(d.mode==='new'){L=d.start.x;T=d.start.y;Rr=p.x;B=p.y}
-  else{if(d.mode.includes('w'))L+=dx;if(d.mode.includes('e'))Rr+=dx;if(d.mode.includes('n'))T+=dy;if(d.mode.includes('s'))B+=dy}
+  let L,T,Rr,B;
+  if(d.mode==='new'||!o){L=d.start.x;T=d.start.y;Rr=p.x;B=p.y}
+  else{L=o.x;T=o.y;Rr=o.x+o.w;B=o.y+o.h;if(d.mode.includes('w'))L+=dx;if(d.mode.includes('e'))Rr+=dx;if(d.mode.includes('n'))T+=dy;if(d.mode.includes('s'))B+=dy}
   L=cl(L,0,W);Rr=cl(Rr,0,W);T=cl(T,0,H);B=cl(B,0,H);
   crop={x:Math.min(L,Rr),y:Math.min(T,B),w:Math.abs(Rr-L),h:Math.abs(B-T)};
 }
 function enterCrop(){
-  finishEdit();sel=-1;showPanel(false);crop=full();
+  finishEdit();sel=-1;showPanel(false);crop=null;
   // Android has no Esc key: when running as its own app, the Back gesture cancels the crop
   if(standalone&&!cropHist){try{history.pushState({qnCrop:1},'');cropHist=true}catch(e){}}
-  toast('Drag the edges to crop, then tap Apply crop');
+  toast('Drag over the area you want to keep');
 }
 function leaveCrop(){crop=null;cropDrag=null;ov.style.cursor='';if(cropHist){cropHist=false;try{history.back()}catch(e){}}}
-function cancelCrop(){if(tool==='crop')setTool(prevTool)}
-function applyCrop(){
-  if(tool!=='crop'||!crop)return;const r=crop,W=cv.width,H=cv.height;
-  if(r.w<8||r.h<8)return toast('That crop is too small');
-  if(r.x<=0.5&&r.y<=0.5&&r.w>=W-1&&r.h>=H-1)return setTool(prevTool);
+let cropCancelling=false;
+function cancelCrop(){if(tool!=='crop')return;cropCancelling=true;try{setTool(prevTool)}finally{cropCancelling=false}}
+// Bakes the crop box into the image. Returns false when there is nothing to crop.
+function bakeCrop(){
+  if(!crop)return false;const r=crop,W=cv.width,H=cv.height;
+  if(r.w<8||r.h<8)return false;
+  if(r.x<=0.5&&r.y<=0.5&&r.w>=W-1&&r.h>=H-1)return false;
   snap();const x=Math.round(r.x),y=Math.round(r.y),c=document.createElement('canvas');c.width=Math.round(r.w);c.height=Math.round(r.h);
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);if(img)g.drawImage(img,-x,-y);
   arrows.forEach(a=>{const k=kindOf(a);if(k==='arrow'){a.x1-=x;a.y1-=y;a.x2-=x;a.y2-=y}else if(k==='caption'){a.x-=x;a.y-=y;a.tx-=x;a.ty-=y}else{a.x-=x;a.y-=y}});
-  img=c;setSize(c.width,c.height);setTool(prevTool);toast('Cropped — Undo brings the rest back');
+  img=c;setSize(c.width,c.height);crop=null;toast('Cropped — Undo brings the rest back');return true;
+}
+function applyCrop(){
+  if(tool!=='crop')return;if(!crop)return toast('Drag over the area you want to keep');
+  if(crop.w<8||crop.h<8)return toast('That crop is too small');
+  setTool(prevTool); // leaving crop mode bakes the crop
 }
 addEventListener('popstate',()=>{if(cropHist){cropHist=false;cancelCrop()}});
 
@@ -336,7 +344,7 @@ function demo(){
 function loadBlob(blob){
   if(!blob||!/^image\//.test(blob.type))return toast('That file is not an image');
   const u=URL.createObjectURL(blob),im=new Image();
-  im.onload=()=>{img=im;setSize(im.naturalWidth,im.naturalHeight);if(tool==='crop')crop=full();arrows=[];sel=-1;undo=[];redo=[];render();btns();toast(tool==='caption'?'Click to add a caption':'Drag from tail to point to draw an arrow')};
+  im.onload=()=>{img=im;setSize(im.naturalWidth,im.naturalHeight);if(tool==='crop')crop=null;arrows=[];sel=-1;undo=[];redo=[];render();btns();toast(tool==='caption'?'Click to add a caption':'Drag from tail to point to draw an arrow')};
   im.onerror=()=>toast('Could not open that image');im.src=u;
 }
 
@@ -359,7 +367,7 @@ function hit(p){
 function newCaption(x,y,tx,ty){return{t:'caption',...pick(style,'caption'),text:'',x,y,tx,ty}}
 ov.addEventListener('pointerdown',e=>{
   if(e.button>0)return;
-  if(tool==='crop'){ov.setPointerCapture(e.pointerId);const p=pt(e);cropDrag={mode:cropHit(p),start:p,orig:{...crop}};return}
+  if(tool==='crop'){ov.setPointerCapture(e.pointerId);const p=pt(e);cropDrag={mode:cropHit(p),start:p,orig:crop?{...crop}:null};return}
   if(editing){finishEdit();drag=null;return} // a click outside the text box just finishes typing
   ov.setPointerCapture(e.pointerId);const p=pt(e),h=hit(p);
   if(h){const wasSel=sel===h.i;sel=h.i;drag={mode:h.part,start:p,orig:{...arrows[h.i]},moved:false,wasSel};for(const k of KEYS[kindOf(arrows[h.i])])style[k]=arrows[h.i][k]??DEF[k];saveStyle();syncUI()}
@@ -389,7 +397,7 @@ ov.addEventListener('pointermove',e=>{
   render();
 });
 function endDrag(){
-  if(tool==='crop'){if(cropDrag&&cropDrag.mode==='new'&&(crop.w<8||crop.h<8))crop=cropDrag.orig;cropDrag=null;renderOv();return}
+  if(tool==='crop'){if(cropDrag&&cropDrag.mode==='new'&&(!crop||crop.w<8||crop.h<8))crop=cropDrag.orig;cropDrag=null;renderOv();return}
   const d=drag;drag=null;if(!d){render();btns();return}
   // A newly drawn arrow is left unselected, so toolbar changes apply to the next item rather than this one.
   if(d.mode==='new'&&d.moved){const a=arrows[sel];if(Math.hypot(a.x2-a.x1,a.y2-a.y1)<6){arrows.pop();undo.pop()}sel=-1}
@@ -407,7 +415,7 @@ ov.addEventListener('pointerup',endDrag);ov.addEventListener('pointercancel',()=
 ov.addEventListener('dblclick',e=>{const h=hit(pt(e));if(h&&isCap(arrows[h.i])&&!editing)startEdit(h.i,false)});
 
 function setTool(t){finishEdit();
-  if(tool==='crop'&&t!=='crop')leaveCrop();
+  if(tool==='crop'&&t!=='crop'){if(!cropCancelling)bakeCrop();leaveCrop()}
   if(t==='crop'&&tool!=='crop'){prevTool=tool;tool=t;enterCrop()}else tool=t;
   $('tArrow').setAttribute('aria-pressed',t==='arrow');$('tCap').setAttribute('aria-pressed',t==='caption');$('tHide').setAttribute('aria-pressed',t==='hide');$('tCrop').setAttribute('aria-pressed',t==='crop');
   const c=t==='crop';for(const el of [document.querySelector('.size'),$('swatches'),$('more')])el.hidden=c;$('cropApply').hidden=$('cropCancel').hidden=!c;
@@ -452,7 +460,7 @@ $('color').addEventListener('input',e=>applyStyle(ctxKind()==='hide'?'hm':'color
 $('sh').addEventListener('change',e=>{applyStyle('sh',e.target.checked);styleSnapped=false});
 $('reset').onclick=()=>{const had=sel>=0;if(had)snap();style={...DEF};saveStyle();syncUI();if(had){Object.assign(arrows[sel],pick(DEF,kindOf(arrows[sel])));render()}};
 
-function blob(){finishEdit();return new Promise(r=>{const s=sel;sel=-1;render();cv.toBlob(b=>{sel=s;renderOv();r(b)},'image/png')})}
+function blob(){finishEdit();if(tool==='crop')setTool(prevTool);return new Promise(r=>{const s=sel;sel=-1;render();cv.toBlob(b=>{sel=s;renderOv();r(b)},'image/png')})}
 async function copy(){
   try{if(!window.ClipboardItem)throw 0;await navigator.clipboard.write([new ClipboardItem({'image/png':blob()})]);toast('Copied — paste it anywhere')}
   catch(e){toast('Copying images is blocked here — use Save PNG')}
