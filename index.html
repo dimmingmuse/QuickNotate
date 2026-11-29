@@ -1,0 +1,436 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuickNotate</title>
+<meta name="theme-color" content="#2b2d31">
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon-192.png">
+<link rel="apple-touch-icon" href="icon-192.png">
+<style>
+/* VOICE: a quiet, practical editor; the screenshot is the star.
+   IDEA: a light-box table: the image sits on a dark mat with a slim tool rail above it.
+   PICTURE: the screenshot itself with live arrows on it, filling the workspace.
+   COLOUR and TYPE: graphite mat, white canvas, amber #F7AC08 as the only accent; system UI type.
+   LAYOUT: toolbar row with the size slider, then the canvas; extra style settings in a popover; wraps on phones. */
+:root{color-scheme:light dark;--bg:light-dark(#e9e9eb,#1e1f22);--mat:light-dark(#d6d7da,#2b2d31);--panel:light-dark(#fff,#313338);--ink:light-dark(#1d1e20,#ececee);--mute:light-dark(#5d6066,#a4a7ad);--line:light-dark(#c9cbcf,#43454b);--acc:#F7AC08}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+header{display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
+button,.btn{font:inherit;font-size:14px;min-height:40px;padding:0 14px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);cursor:pointer;display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+button:hover,.btn:hover{border-color:var(--mute)}
+button:focus-visible,.btn:focus-within,input:focus-visible,summary:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.primary{background:var(--acc);border-color:var(--acc);color:#1d1400;font-weight:600}
+button:disabled{opacity:.45;cursor:default}
+.sp{flex:1}
+#file{position:absolute;opacity:0;width:1px;height:1px}
+header{position:relative;z-index:5}
+.size{display:flex;align-items:center;gap:8px;font-size:14px;color:var(--ink);padding:0 4px}
+.size input{width:clamp(90px,14vw,160px);accent-color:var(--acc);height:28px}
+.size output{width:3.6em;white-space:nowrap;font-variant-numeric:tabular-nums;color:var(--mute);font-size:13px}
+button[aria-expanded=true]{border-color:var(--acc)}
+.tools{display:flex;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.tools button{border:0;border-radius:0;gap:6px}
+.tools button+button{border-left:1px solid var(--line)}
+.tools button[aria-pressed=true]{background:var(--mat);font-weight:600}
+.tools svg{width:18px;height:18px}
+#ov.cap{cursor:text}
+#ed{position:absolute;margin:0;border:0;outline:1.5px dashed #1a73e8;outline-offset:3px;background:transparent;resize:none;overflow:hidden;text-align:center;white-space:pre-wrap;z-index:2;box-sizing:border-box}
+#ed[hidden]{display:none}
+.swatches{display:flex;gap:2px;align-items:center;padding:0 2px}
+.swatches button{width:38px;height:38px;min-height:0;padding:0;border-radius:8px;border:1px solid transparent;background:transparent;justify-content:center;flex:none}
+.swatches button:hover{background:var(--mat)}
+.swatches button[aria-pressed=true]{background:var(--mat);border-color:var(--mute)}
+.swatches svg{width:26px;height:26px;filter:drop-shadow(0 1.2px 1px rgba(0,0,0,.45))}
+.panel{position:absolute;top:calc(100% + 6px);right:12px;width:min(340px,calc(100vw - 24px));background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.25);padding:14px;display:grid;gap:12px}
+.panel[hidden]{display:none}
+.panel h2{font-size:13px;font-weight:600;margin:0;color:var(--mute)}
+.grid{display:grid;gap:10px}
+label{display:grid;grid-template-columns:1fr auto;align-items:center;gap:2px 10px;font-size:13px;color:var(--mute)}
+label input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--acc);height:28px}
+label output{color:var(--ink);font-variant-numeric:tabular-nums}
+label.row{grid-template-columns:auto 1fr;gap:10px}
+label[hidden]{display:none}
+input[type=color]{width:44px;height:32px;border:1px solid var(--line);border-radius:6px;background:none;padding:2px}
+input[type=checkbox]{width:20px;height:20px;accent-color:var(--acc)}
+.reset{justify-self:start}
+main{flex:1;overflow:auto;background:var(--mat);display:grid;grid-template-columns:minmax(0,1fr);place-items:center;padding:clamp(10px,3vw,32px);position:relative}
+.stage{position:relative;line-height:0;box-shadow:0 2px 14px rgba(0,0,0,.25)}
+.stage canvas{display:block;width:100%;height:auto}
+#ov{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:crosshair}
+#ov.move{cursor:move}#ov.end{cursor:pointer}
+.drop{position:absolute;inset:0;border:3px dashed var(--acc);background:rgba(247,172,8,.12);display:none;place-items:center;font-size:20px;font-weight:600;z-index:3}
+main.over .drop{display:grid}
+#msg{position:fixed;left:50%;bottom:18px;transform:translateX(-50%);background:#111;color:#fff;padding:10px 16px;border-radius:8px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .2s;max-width:90vw;text-align:center}
+#msg.show{opacity:1}
+.hint{font-size:12.5px;color:var(--mute);padding:6px 14px;background:var(--panel);border-top:1px solid var(--line)}
+kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-bottom-width:2px;border-radius:4px;padding:0 4px}
+@media(max-width:600px){header button,header .btn{padding:0 10px}.hint{display:none}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<header>
+  <label class="btn" for="file">Open image</label><input id="file" type="file" accept="image/*">
+  <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
+  <button id="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
+  <button id="del" title="Delete selected item (Del)" disabled>Delete</button>
+  <button id="clear" title="Remove everything you added">Clear all</button>
+  <div class="tools" role="group" aria-label="Tool">
+    <button id="tArrow" aria-pressed="true" title="Arrow tool (A)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20.5 3.5 7.6 16.2l-2-2L3 21l6.8-2.6-2-2L22 5z" fill="currentColor"/></svg>Arrow</button>
+    <button id="tCap" aria-pressed="false" title="Caption tool (C)"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 3h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-8l-6 5 1-5H5a3 3 0 0 1-3-3V6a3 3 0 0 1 3-3z" fill="currentColor"/><path d="M7 8h10M7 12h7" stroke="var(--panel)" stroke-width="2" stroke-linecap="round"/></svg>Caption</button>
+    <button id="tHide" aria-pressed="false" title="Blur or cover an area (R)"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4" fill="currentColor" opacity=".3"/><rect x="2.5" y="5" width="19" height="14" rx="4" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M6.5 10h11M6.5 14h7" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" opacity=".55"/></svg>Redact</button>
+  </div>
+  <label class="size" title="Size — changes the selected item and new ones ( [ and ] keys )"><span id="sizeLbl">Size</span> <input type="range" id="w" min="3" max="48" step="1" aria-label="Size"><output id="o_w"></output></label>
+  <div class="swatches" id="swatches" role="group" aria-label="Color"></div>
+  <button id="more" aria-expanded="false" aria-controls="set" title="Advanced style settings">Advanced ▾</button>
+  <span class="sp"></span>
+  <button id="share" hidden>Share</button>
+  <button id="save" hidden>Save PNG</button>
+  <button id="copy" class="primary" title="Copy image (Ctrl+C)">Copy image</button>
+  <div class="panel" id="set" hidden>
+    <h2>Style — applies to the selected item and new ones</h2>
+    <div class="grid">
+      <label class="row" data-ctx="arrow caption hide">Color <input type="color" id="color" value="#f7ac08"></label>
+      <label data-ctx="arrow">Head size <output id="o_hs"></output><input type="range" id="hs" min="0.6" max="2" step="0.05"></label>
+      <label data-ctx="caption" hidden>Tail width <output id="o_tw"></output><input type="range" id="tw" min="0.3" max="2.5" step="0.05"></label>
+      <label data-ctx="hide" hidden>Corner roundness <output id="o_hr"></output><input type="range" id="hr" min="0" max="60" step="1"></label>
+      <label class="row" data-ctx="arrow caption">Drop shadow <input type="checkbox" id="sh"></label>
+      <label data-ctx="arrow caption">Shadow distance <output id="o_sd"></output><input type="range" id="sd" min="0" max="16" step="0.5"></label>
+      <label data-ctx="arrow caption">Shadow angle <output id="o_sa"></output><input type="range" id="sa" min="0" max="355" step="5"></label>
+      <label data-ctx="arrow caption">Shadow softness <output id="o_sb"></output><input type="range" id="sb" min="0" max="20" step="0.5"></label>
+      <label data-ctx="arrow caption">Shadow darkness <output id="o_so"></output><input type="range" id="so" min="0.1" max="1" step="0.05"></label>
+      <button class="reset" id="reset">Reset to default</button>
+    </div>
+  </div>
+</header>
+<main id="main">
+  <div class="stage" id="stage"><canvas id="cv"></canvas><canvas id="ov"></canvas><textarea id="ed" hidden spellcheck="true" aria-label="Caption text"></textarea></div>
+  <div class="drop">Drop image to annotate</div>
+</main>
+<div class="hint">Paste a screenshot with <kbd>Ctrl</kbd>+<kbd>V</kbd>, drop a file, or tap Open image. Arrow: drag from tail to point. Caption: click to place, or drag from the spot to point at; type, then click outside. Click a caption again to edit; drag its tail dot to aim. Redact: drag a box, then pick Blur or a solid color. <kbd>A</kbd>/<kbd>C</kbd>/<kbd>R</kbd> tools, <kbd>[</kbd> <kbd>]</kbd> size.</div>
+<div id="msg" role="status"></div>
+<script>
+{
+const DEF={color:'#f7ac08',w:10,hs:1,tw:1,sh:true,sd:4,sa:90,sb:5,so:0.5,hm:'blur',bs:12,hr:14};
+// which style settings each kind of item carries
+const KEYS={arrow:['color','w','hs','sh','sd','sa','sb','so'],caption:['color','w','tw','sh','sd','sa','sb','so'],hide:['hm','bs','hr']};
+const kindOf=a=>a?(a.t||'arrow'):null;
+const pick=(o,kind)=>Object.fromEntries(KEYS[kind].map(k=>[k,o[k]??DEF[k]]));
+let style={...DEF};
+try{Object.assign(style,JSON.parse(localStorage.getItem('arrowStyle')||'{}'))}catch(e){}
+const cv=document.getElementById('cv'),ov=document.getElementById('ov'),ctx=cv.getContext('2d'),octx=ov.getContext('2d');
+const $=id=>document.getElementById(id);
+let img=null,arrows=[],sel=-1,undo=[],redo=[],drag=null,tool='arrow',editing=null,edState=null;
+const ed=document.getElementById('ed');
+
+function toast(t){const m=$('msg');m.textContent=t;m.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>m.classList.remove('show'),2600)}
+function snap(){undo.push(JSON.stringify(arrows));if(undo.length>200)undo.shift();redo=[];btns()}
+function btns(){$('undo').disabled=!undo.length;$('redo').disabled=!redo.length;$('del').disabled=sel<0;ctxRows()}
+// Head size for arrows, tail width for captions: follows the selected item, or the current tool when nothing is selected.
+function ctxKind(){return sel>=0&&arrows[sel]?kindOf(arrows[sel]):(tool==='hide'?'hide':tool)}
+function sizeKey(){return ctxKind()==='hide'?'bs':'w'}
+let lastKind=null;
+function ctxRows(){const k=ctxKind();
+  for(const el of document.querySelectorAll('[data-ctx]'))el.hidden=!el.dataset.ctx.split(' ').includes(k);
+  if(k!==lastKind){lastKind=k;drawSwatches()}syncUI()}
+
+function arrowPath(c,a){
+  const dx=a.x2-a.x1,dy=a.y2-a.y1,len=Math.hypot(dx,dy);if(len<1)return false;
+  const ux=dx/len,uy=dy/len,nx=-uy,ny=ux,w=a.w;
+  let L=3*w*a.hs,H=2.9*w*a.hs;const k=Math.min(1,len/(L*1.15));L*=k;H*=k;
+  const bx=a.x2-ux*L,by=a.y2-uy*L,hw=w/2,ang=Math.atan2(uy,ux);
+  c.beginPath();c.moveTo(a.x2,a.y2);
+  c.lineTo(bx+nx*H/2,by+ny*H/2);c.lineTo(bx+nx*hw,by+ny*hw);c.lineTo(a.x1+nx*hw,a.y1+ny*hw);
+  c.arc(a.x1,a.y1,hw,ang+Math.PI/2,ang+Math.PI*1.5,false);
+  c.lineTo(bx-nx*hw,by-ny*hw);c.lineTo(bx-nx*H/2,by-ny*H/2);c.closePath();return true;
+}
+function shadow(c,a){if(a.sh){const r=a.sa*Math.PI/180;c.shadowColor=`rgba(0,0,0,${a.so})`;c.shadowOffsetX=Math.cos(r)*a.sd;c.shadowOffsetY=Math.sin(r)*a.sd;c.shadowBlur=a.sb}}
+function drawArrow(c,a){
+  c.save();shadow(c,a);
+  if(arrowPath(c,a)){c.fillStyle=a.color;c.fill()}
+  c.restore();
+}
+
+/* Captions: a rounded bubble in the item's color with a tail pointing at (tx,ty). Text size follows the Size slider. */
+const FONT='system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
+const isCap=a=>a&&a.t==='caption';
+function lum(hex){const n=parseInt(hex.slice(1),16);return 0.2126*(n>>16&255)/255+0.7152*(n>>8&255)/255+0.0722*(n&255)/255}
+function textColor(c){return lum(c.color)>0.55?'#1d1e20':'#ffffff'}
+function layout(c){
+  const fs=Math.round(8+c.w),pad=fs*0.65,padY=fs*0.45,lh=Math.round(fs*1.3),maxW=fs*16;
+  ctx.save();ctx.font=`600 ${fs}px ${FONT}`;const lines=[];
+  for(const para of String(c.text||'').split('\n')){
+    let line='';
+    for(const wd of para.split(/(\s+)/)){const t=line+wd;if(line.trim()&&wd.trim()&&ctx.measureText(t).width>maxW){lines.push(line.trimEnd());line=wd}else line=t}
+    lines.push(line);
+  }
+  const tw=Math.max(fs*1.6,...lines.map(l=>ctx.measureText(l).width));ctx.restore();
+  const w=Math.ceil(tw+pad*2),h=Math.ceil(lines.length*lh+padY*2);
+  return{fs,pad,padY,lh,lines,w,h,x:c.x-w/2,y:c.y-h/2,r:Math.min(fs*0.55,h/2)};
+}
+function tailShows(c,L){return !(c.tx>L.x&&c.tx<L.x+L.w&&c.ty>L.y&&c.ty<L.y+L.h)&&Math.hypot(c.tx-c.x,c.ty-c.y)>1}
+function captionPath(c,L){
+  const p=new Path2D();p.roundRect(L.x,L.y,L.w,L.h,L.r);
+  if(tailShows(c,L)){
+    const dx=c.tx-c.x,dy=c.ty-c.y,d=Math.hypot(dx,dy),bw=Math.min(L.fs*1.3*(c.tw??1),Math.min(L.w,L.h)*0.95),nx=-dy/d*bw/2,ny=dx/d*bw/2;
+    let q=[[c.tx,c.ty],[c.x+nx,c.y+ny],[c.x-nx,c.y-ny]];
+    // wind the tail the same way as the bubble so the two shapes merge into one (one shadow, no seam)
+    if((q[1][0]-q[0][0])*(q[2][1]-q[0][1])-(q[2][0]-q[0][0])*(q[1][1]-q[0][1])<0)q=[q[0],q[2],q[1]];
+    p.moveTo(...q[0]);p.lineTo(...q[1]);p.lineTo(...q[2]);p.closePath();
+  }
+  return p;
+}
+function drawCaption(g,c){
+  const L=layout(c),p=captionPath(c,L);
+  g.save();shadow(g,c);g.fillStyle=c.color;g.fill(p);g.restore();
+  if(editing===c)return;
+  g.save();g.fillStyle=textColor(c);g.font=`600 ${L.fs}px ${FONT}`;g.textBaseline='middle';g.textAlign='center';
+  L.lines.forEach((l,i)=>g.fillText(l,c.x,L.y+L.padY+i*L.lh+L.lh/2));g.restore();
+}
+
+/* Redact boxes: rounded rectangles that blur what is beneath them, or cover it with a solid color. */
+const tmp=document.createElement('canvas'),tctx=tmp.getContext('2d'),small=document.createElement('canvas'),sctx=small.getContext('2d');
+const filterOK=(()=>{try{tctx.filter='blur(2px)';const ok=tctx.filter==='blur(2px)';tctx.filter='none';return ok}catch(e){return false}})();
+function rectOf(h){return{x:Math.min(h.x,h.x+h.w),y:Math.min(h.y,h.y+h.h),w:Math.abs(h.w),h:Math.abs(h.h)}}
+function drawHide(g,h){
+  const b=rectOf(h);if(b.w<1||b.h<1)return;const r=Math.min(h.hr,b.w/2,b.h/2);
+  g.save();g.beginPath();g.roundRect(b.x,b.y,b.w,b.h,r);
+  if(h.hm!=='blur'){g.fillStyle=h.hm;g.fill();g.restore();return}
+  g.clip();
+  const m=Math.ceil(h.bs*2.5),sx=Math.max(0,Math.floor(b.x-m)),sy=Math.max(0,Math.floor(b.y-m)),ex=Math.min(cv.width,Math.ceil(b.x+b.w+m)),ey=Math.min(cv.height,Math.ceil(b.y+b.h+m)),tw=ex-sx,th=ey-sy;
+  if(tw<1||th<1){g.restore();return}
+  tmp.width=tw;tmp.height=th;tctx.drawImage(cv,sx,sy,tw,th,0,0,tw,th);
+  if(filterOK){g.filter=`blur(${h.bs}px)`;g.drawImage(tmp,sx,sy);g.drawImage(tmp,sx,sy)}
+  else{const k=Math.max(2,h.bs/1.5);small.width=Math.max(1,Math.round(tw/k));small.height=Math.max(1,Math.round(th/k));
+    sctx.imageSmoothingQuality='high';sctx.drawImage(tmp,0,0,small.width,small.height);g.imageSmoothingQuality='high';g.drawImage(small,sx,sy,tw,th)}
+  g.restore();
+}
+function render(){
+  ctx.clearRect(0,0,cv.width,cv.height);
+  if(img)ctx.drawImage(img,0,0);else{ctx.fillStyle='#fff';ctx.fillRect(0,0,cv.width,cv.height)}
+  arrows.forEach(a=>{const k=kindOf(a);k==='caption'?drawCaption(ctx,a):k==='hide'?drawHide(ctx,a):drawArrow(ctx,a)});
+  renderOv();
+}
+function scale(){const r=ov.getBoundingClientRect();return r.width?cv.width/r.width:1}
+function corners(b){return[[b.x,b.y],[b.x+b.w,b.y],[b.x+b.w,b.y+b.h],[b.x,b.y+b.h]]}
+function handle(x,y,s){octx.beginPath();octx.arc(x,y,7*s,0,7);octx.fillStyle='#fff';octx.fill();octx.lineWidth=2.5*s;octx.stroke()}
+function renderOv(){
+  octx.clearRect(0,0,ov.width,ov.height);
+  if(sel<0||!arrows[sel]||editing)return;const a=arrows[sel],s=scale();
+  octx.save();octx.setLineDash([5*s,4*s]);octx.lineWidth=1.5*s;octx.strokeStyle='#1a73e8';
+  if(isCap(a)){const L=layout(a),m=5*s;octx.strokeRect(L.x-m,L.y-m,L.w+2*m,L.h+2*m);octx.setLineDash([]);handle(a.tx,a.ty,s)}
+  else if(kindOf(a)==='hide'){const b=rectOf(a);octx.strokeRect(b.x,b.y,b.w,b.h);octx.setLineDash([]);corners(b).forEach(([x,y])=>handle(x,y,s))}
+  else{octx.beginPath();octx.moveTo(a.x1,a.y1);octx.lineTo(a.x2,a.y2);octx.stroke();octx.setLineDash([]);handle(a.x1,a.y1,s);handle(a.x2,a.y2,s)}
+  octx.restore();
+}
+
+/* Text editing: a transparent textarea laid exactly over the bubble while typing. */
+function placeEd(){
+  if(!editing)return;const L=layout(editing),s=scale();
+  Object.assign(ed.style,{left:(L.x/s-2)+'px',top:L.y/s+'px',width:(L.w/s+4)+'px',height:(L.h/s+1)+'px',
+    font:`600 ${L.fs/s}px/${L.lh/s}px ${FONT}`,padding:`${L.padY/s}px ${L.pad/s}px`,color:textColor(editing),caretColor:textColor(editing)});
+}
+function startEdit(i,isNew){
+  const c=arrows[i];if(!isCap(c))return;
+  if(!isNew)snap();
+  editing=c;sel=i;edState={isNew,before:c.text};ed.value=c.text;ed.hidden=false;placeEd();render();btns();
+  ed.focus();ed.select();
+}
+function finishEdit(){
+  if(!editing)return;const c=editing,txt=ed.value.replace(/\s+$/,'');editing=null;ed.hidden=true;
+  const i=arrows.indexOf(c);
+  if(!txt.trim()){if(i>=0)arrows.splice(i,1);if(edState.isNew)undo.pop()}
+  else{c.text=txt;if(!edState.isNew&&txt===edState.before)undo.pop()}
+  sel=-1;render();btns();
+}
+ed.addEventListener('input',()=>{if(editing){editing.text=ed.value;placeEd();render()}});
+ed.addEventListener('blur',finishEdit);
+ed.addEventListener('keydown',e=>{if(e.key==='Escape'||(e.key==='Enter'&&(e.ctrlKey||e.metaKey))){e.preventDefault();ed.blur()}});
+function fit(){
+  const m=$('main'),cs=getComputedStyle(m),aw=m.clientWidth-parseFloat(cs.paddingLeft)-parseFloat(cs.paddingRight),ah=m.clientHeight-parseFloat(cs.paddingTop)-parseFloat(cs.paddingBottom);
+  // very tall captures fit width and scroll
+  const kw=aw/cv.width,kh=Math.max(ah,160)/cv.height,k=Math.min(1,kw,kh<kw*0.5?kw:kh);
+  $('stage').style.width=Math.floor(cv.width*k)+'px';renderOv();placeEd();
+}
+function setSize(w,h){cv.width=ov.width=w;cv.height=ov.height=h;fit()}
+
+function demo(){
+  setSize(960,540);const c=document.createElement('canvas');c.width=960;c.height=540;const g=c.getContext('2d');
+  g.fillStyle='#fff';g.fillRect(0,0,960,540);
+  g.strokeStyle='#c4c7cc';g.lineWidth=3;g.setLineDash([14,10]);g.beginPath();g.roundRect(40,40,880,460,18);g.stroke();
+  g.fillStyle='#5f6368';g.font='600 40px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('Paste here (Ctrl-V)',480,270);
+  img=c;arrows=[];sel=-1;undo=[];redo=[];render();btns();
+}
+function loadBlob(blob){
+  if(!blob||!/^image\//.test(blob.type))return toast('That file is not an image');
+  const u=URL.createObjectURL(blob),im=new Image();
+  im.onload=()=>{img=im;setSize(im.naturalWidth,im.naturalHeight);arrows=[];sel=-1;undo=[];redo=[];render();btns();toast(tool==='caption'?'Click to add a caption':'Drag from tail to point to draw an arrow')};
+  im.onerror=()=>toast('Could not open that image');im.src=u;
+}
+
+function pt(e){const r=ov.getBoundingClientRect(),s=cv.width/r.width;return{x:(e.clientX-r.left)*s,y:(e.clientY-r.top)*s}}
+function segDist(p,a){const dx=a.x2-a.x1,dy=a.y2-a.y1,l2=dx*dx+dy*dy;let t=l2?((p.x-a.x1)*dx+(p.y-a.y1)*dy)/l2:0;t=Math.max(0,Math.min(1,t));return Math.hypot(p.x-a.x1-t*dx,p.y-a.y1-t*dy)}
+function hit(p){
+  const s=scale();
+  if(sel>=0){const a=arrows[sel];
+    if(isCap(a)){if(Math.hypot(p.x-a.tx,p.y-a.ty)<12*s)return{i:sel,part:'tip'}}
+    else if(kindOf(a)==='hide'){const c=corners(rectOf(a)).findIndex(([x,y])=>Math.hypot(p.x-x,p.y-y)<12*s);if(c>=0)return{i:sel,part:'c'+c}}
+    else{if(Math.hypot(p.x-a.x1,p.y-a.y1)<12*s)return{i:sel,part:'1'};if(Math.hypot(p.x-a.x2,p.y-a.y2)<12*s)return{i:sel,part:'2'}}}
+  for(let i=arrows.length-1;i>=0;i--){const a=arrows[i];
+    if(isCap(a)){const L=layout(a),m=4*s;
+      if(p.x>L.x-m&&p.x<L.x+L.w+m&&p.y>L.y-m&&p.y<L.y+L.h+m)return{i,part:'body'};
+      if(tailShows(a,L)&&segDist(p,{x1:a.x,y1:a.y,x2:a.tx,y2:a.ty})<Math.max(L.fs*0.35,8*s))return{i,part:'body'}}
+    else if(kindOf(a)==='hide'){const b=rectOf(a);if(p.x>=b.x&&p.x<=b.x+b.w&&p.y>=b.y&&p.y<=b.y+b.h)return{i,part:'body'}}
+    else if(segDist(p,a)<Math.max(a.w*a.hs*1.4,10*s))return{i,part:'body'}}
+  return null;
+}
+function newCaption(x,y,tx,ty){return{t:'caption',...pick(style,'caption'),text:'',x,y,tx,ty}}
+ov.addEventListener('pointerdown',e=>{
+  if(e.button>0)return;
+  if(editing){finishEdit();drag=null;return} // a click outside the text box just finishes typing
+  ov.setPointerCapture(e.pointerId);const p=pt(e),h=hit(p);
+  if(h){const wasSel=sel===h.i;sel=h.i;drag={mode:h.part,start:p,orig:{...arrows[h.i]},moved:false,wasSel};for(const k of KEYS[kindOf(arrows[h.i])])style[k]=arrows[h.i][k]??DEF[k];saveStyle();syncUI()}
+  else{sel=-1;drag={mode:tool==='caption'?'newcap':tool==='hide'?'newhide':'new',start:p,moved:false}}
+  render();btns();
+});
+ov.addEventListener('pointermove',e=>{
+  const p=pt(e);
+  if(!drag){const h=hit(p);ov.className=h?(h.part==='body'?'move':'end'):(tool==='caption'?'cap':'');return}
+  const dx=p.x-drag.start.x,dy=p.y-drag.start.y;
+  if(!drag.moved){if(Math.hypot(dx,dy)<3*scale())return;drag.moved=true;snap();
+    if(drag.mode==='new'){arrows.push({...pick(style,'arrow'),x1:drag.start.x,y1:drag.start.y,x2:p.x,y2:p.y});sel=arrows.length-1}
+    if(drag.mode==='newcap'){arrows.push(newCaption(p.x,p.y,drag.start.x,drag.start.y));sel=arrows.length-1}
+    if(drag.mode==='newhide'){arrows.push({t:'hide',...pick(style,'hide'),x:drag.start.x,y:drag.start.y,w:0,h:0});sel=arrows.length-1}}
+  const a=arrows[sel],o=drag.orig;
+  if(drag.mode==='new'){a.x2=p.x;a.y2=p.y}
+  else if(drag.mode==='newcap'){a.x=p.x;a.y=p.y}
+  else if(drag.mode==='newhide'){a.w=p.x-a.x;a.h=p.y-a.y}
+  else if(/^c\d$/.test(drag.mode)){const b=rectOf(o),[fx,fy]=corners(b)[(+drag.mode[1]+2)%4];a.x=fx;a.y=fy;a.w=p.x-fx;a.h=p.y-fy}
+  else if(drag.mode==='1'){a.x1=p.x;a.y1=p.y}
+  else if(drag.mode==='2'){a.x2=p.x;a.y2=p.y}
+  else if(drag.mode==='tip'){a.tx=p.x;a.ty=p.y}
+  else if(isCap(a)){a.x=o.x+dx;a.y=o.y+dy;a.tx=o.tx+dx;a.ty=o.ty+dy}
+  else if(kindOf(a)==='hide'){a.x=o.x+dx;a.y=o.y+dy}
+  else{a.x1=o.x1+dx;a.y1=o.y1+dy;a.x2=o.x2+dx;a.y2=o.y2+dy}
+  render();
+});
+function endDrag(){
+  const d=drag;drag=null;if(!d){render();btns();return}
+  // A newly drawn arrow is left unselected, so toolbar changes apply to the next item rather than this one.
+  if(d.mode==='new'&&d.moved){const a=arrows[sel];if(Math.hypot(a.x2-a.x1,a.y2-a.y1)<6){arrows.pop();undo.pop()}sel=-1}
+  else if(d.mode==='newhide'){if(d.moved){const a=arrows[sel],b=rectOf(a);if(b.w<4||b.h<4){arrows.pop();undo.pop()}else Object.assign(a,b)}else toast('Drag to draw a box over what you want to hide');sel=-1}
+  else if(/^c\d$/.test(d.mode)&&d.moved){Object.assign(arrows[sel],rectOf(arrows[sel]))}
+  else if(d.mode==='newcap'){
+    if(!d.moved){snap();const c=newCaption(d.start.x,d.start.y,0,0),L=layout({...c,text:'Text'});
+      c.tx=c.x-L.w*0.3;c.ty=c.y+L.h/2+L.fs*1.8;arrows.push(c);sel=arrows.length-1}
+    return startEdit(sel,true);
+  }
+  else if(d.mode==='body'&&!d.moved&&d.wasSel&&isCap(arrows[sel]))return startEdit(sel,false);
+  render();btns();
+}
+ov.addEventListener('pointerup',endDrag);ov.addEventListener('pointercancel',()=>{drag=null;render()});
+ov.addEventListener('dblclick',e=>{const h=hit(pt(e));if(h&&isCap(arrows[h.i])&&!editing)startEdit(h.i,false)});
+
+function setTool(t){finishEdit();tool=t;$('tArrow').setAttribute('aria-pressed',t==='arrow');$('tCap').setAttribute('aria-pressed',t==='caption');$('tHide').setAttribute('aria-pressed',t==='hide');ov.className=t==='caption'?'cap':'';if(sel>=0){sel=-1;render()}btns()}
+$('tArrow').onclick=()=>setTool('arrow');$('tCap').onclick=()=>setTool('caption');$('tHide').onclick=()=>setTool('hide');
+function doUndo(){finishEdit();if(!undo.length)return;redo.push(JSON.stringify(arrows));arrows=JSON.parse(undo.pop());sel=-1;render();btns()}
+function doRedo(){finishEdit();if(!redo.length)return;undo.push(JSON.stringify(arrows));arrows=JSON.parse(redo.pop());sel=-1;render();btns()}
+function doDel(){if(sel<0)return;snap();arrows.splice(sel,1);sel=-1;render();btns()}
+$('undo').onclick=doUndo;$('redo').onclick=doRedo;$('del').onclick=doDel;
+$('clear').onclick=()=>{if(!arrows.length)return;snap();arrows=[];sel=-1;render();btns();toast('Cleared — Undo brings them back')};
+
+const fields=['w','hs','tw','hr','sd','sa','sb','so'];
+const fmt={w:v=>v+' px',hs:v=>Math.round(v*100)+'%',tw:v=>Math.round(v*100)+'%',hr:v=>v+' px',sd:v=>v+' px',sa:v=>v+'°',sb:v=>v+' px',so:v=>Math.round(v*100)+'%'};
+const COLORS=[['#f7ac08','Yellow'],['#e53935','Red'],['#1e88e5','Blue'],['#43a047','Green'],['#212121','Black'],['#ffffff','White']];
+const ICON=(()=>{const x1=20.5,y1=3.5,x2=3,y2=21,w=3.4,L=3*w,H=2.9*w,d=Math.hypot(x2-x1,y2-y1),ux=(x2-x1)/d,uy=(y2-y1)/d,nx=-uy,ny=ux,bx=x2-ux*L,by=y2-uy*L,h=w/2,f=n=>n.toFixed(2);
+  return `M${f(x2)} ${f(y2)}L${f(bx+nx*H/2)} ${f(by+ny*H/2)}L${f(bx+nx*h)} ${f(by+ny*h)}L${f(x1+nx*h)} ${f(y1+ny*h)}A${h} ${h} 0 0 1 ${f(x1-nx*h)} ${f(y1-ny*h)}L${f(bx-nx*h)} ${f(by-ny*h)}L${f(bx-nx*H/2)} ${f(by-ny*H/2)}Z`})();
+const BUBBLE='M5 3.5h14a3 3 0 0 1 3 3v8a3 3 0 0 1-3 3h-7.5l-5.5 4.5 1-4.5H5a3 3 0 0 1-3-3v-8a3 3 0 0 1 3-3z';
+const BLURTILE='<svg viewBox="0 0 24 24" aria-hidden="true"><defs><filter id="fz" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="1.1"/></filter></defs><rect x="2.5" y="5" width="19" height="14" rx="4" fill="#dfe1e5" stroke="#00000040" stroke-width=".8"/><path d="M6.5 10h11M6.5 14h7" stroke="#3c4043" stroke-width="2.4" stroke-linecap="round" filter="url(#fz)"/></svg>';
+function swatchSel(){return ctxKind()==='hide'?style.hm:style.color.toLowerCase()}
+function drawSwatches(){
+  const k=ctxKind(),d=k==='caption'?BUBBLE:ICON;
+  const tile=c=>k==='hide'?`<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="2.5" y="5" width="19" height="14" rx="4" fill="${c}"${c==='#ffffff'?' stroke="#00000059" stroke-width=".8"':''}/></svg>`
+    :`<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${d}" fill="${c}"${c==='#ffffff'?' stroke="#00000059" stroke-width=".8"':''}/></svg>`;
+  const list=k==='hide'?[['blur','Blur'],...[...COLORS].sort((a,b)=>a[1]==='Black'?-1:b[1]==='Black'?1:0)]:COLORS;
+  $('swatches').innerHTML=list.map(([c,n])=>`<button type="button" data-c="${c}" title="${k==='hide'&&c!=='blur'?'Cover with '+n.toLowerCase():n}" aria-label="${n}" aria-pressed="false">${c==='blur'?BLURTILE:tile(c)}</button>`).join('');
+  for(const b of $('swatches').children)b.setAttribute('aria-pressed',b.dataset.c===swatchSel());
+}
+$('swatches').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;applyStyle(ctxKind()==='hide'?'hm':'color',b.dataset.c);styleSnapped=false});
+function syncUI(){const hide=ctxKind()==='hide',sk=sizeKey();
+  $('color').value=hide?(style.hm==='blur'?'#212121':style.hm):style.color;$('sh').checked=style.sh;
+  for(const b of $('swatches').children)b.setAttribute('aria-pressed',b.dataset.c===swatchSel());
+  fields.forEach(f=>{const v=f==='w'?style[sk]:style[f];$(f).value=v;$('o_'+f).textContent=fmt[f](v)});
+  $('sizeLbl').textContent=hide?'Blur':'Size';$('w').disabled=hide&&style.hm!=='blur';
+  ['sd','sa','sb','so'].forEach(f=>$(f).disabled=!style.sh)}
+function saveStyle(){try{localStorage.setItem('arrowStyle',JSON.stringify(style))}catch(e){}}
+let styleSnapped=false;
+function applyStyle(k,v){style[k]=v;saveStyle();syncUI();
+  if(sel>=0&&KEYS[kindOf(arrows[sel])].includes(k)){if(!styleSnapped){snap();styleSnapped=true}arrows[sel][k]=v;render()}}
+fields.forEach(f=>{$(f).addEventListener('input',e=>applyStyle(f==='w'?sizeKey():f,parseFloat(e.target.value)));$(f).addEventListener('change',()=>styleSnapped=false)});
+$('color').addEventListener('input',e=>applyStyle(ctxKind()==='hide'?'hm':'color',e.target.value));$('color').addEventListener('change',()=>styleSnapped=false);
+$('sh').addEventListener('change',e=>{applyStyle('sh',e.target.checked);styleSnapped=false});
+$('reset').onclick=()=>{const had=sel>=0;if(had)snap();style={...DEF};saveStyle();syncUI();if(had){Object.assign(arrows[sel],pick(DEF,kindOf(arrows[sel])));render()}};
+
+function blob(){finishEdit();return new Promise(r=>{const s=sel;sel=-1;render();cv.toBlob(b=>{sel=s;renderOv();r(b)},'image/png')})}
+async function copy(){
+  try{if(!window.ClipboardItem)throw 0;await navigator.clipboard.write([new ClipboardItem({'image/png':blob()})]);toast('Copied — paste it anywhere')}
+  catch(e){toast('Copying images is blocked here — use Save PNG')}
+}
+const standalone=window.top===window.self; // saving and sharing only when running as its own app, not inside claude.ai
+async function save(){
+  if(!standalone)return;
+  const b=await blob(),name='markup-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.png';
+  const a=document.createElement('a');a.href=URL.createObjectURL(b);a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+}
+$('copy').onclick=copy;$('save').onclick=save;$('save').hidden=!standalone;
+const panel=$('set'),more=$('more');
+function showPanel(on){panel.hidden=!on;more.setAttribute('aria-expanded',on);more.textContent=on?'Advanced ▴':'Advanced ▾'}
+more.onclick=e=>{e.stopPropagation();showPanel(panel.hidden)};
+document.addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&e.target!==more)showPanel(false)});
+function bump(d){const k=sizeKey(),v=Math.max(3,Math.min(48,(sel>=0?arrows[sel][k]:style[k])+d));applyStyle(k,v);styleSnapped=false}
+if(navigator.canShare&&navigator.share&&standalone){$('share').hidden=false;$('share').onclick=async()=>{
+  const f=new File([await blob()],'markup.png',{type:'image/png'});
+  try{if(!navigator.canShare({files:[f]}))throw 0;await navigator.share({files:[f]})}catch(e){if(e&&e.name==='AbortError')return;toast('Sharing is not available — use Save PNG')}}}
+
+document.addEventListener('paste',e=>{if(editing)return;const items=[...(e.clipboardData?.items||[])];const it=items.find(i=>i.type.startsWith('image/'));
+  if(it){e.preventDefault();loadBlob(it.getAsFile())}else if(!/INPUT|TEXTAREA/.test(document.activeElement.tagName))toast('No image on the clipboard — copy a screenshot first')});
+$('file').addEventListener('change',e=>{if(e.target.files[0])loadBlob(e.target.files[0]);e.target.value=''});
+const main=$('main');
+main.addEventListener('dragover',e=>{e.preventDefault();main.classList.add('over')});
+main.addEventListener('dragleave',e=>{if(e.target===main||!main.contains(e.relatedTarget))main.classList.remove('over')});
+main.addEventListener('drop',e=>{e.preventDefault();main.classList.remove('over');const f=[...e.dataTransfer.files].find(f=>f.type.startsWith('image/'));if(f)loadBlob(f)});
+document.addEventListener('keydown',e=>{
+  if(/INPUT|TEXTAREA/.test(e.target.tagName)&&e.target.type!=='range'&&e.target.type!=='checkbox')return;
+  const m=e.ctrlKey||e.metaKey,k=e.key.toLowerCase();
+  if(m&&k==='z'&&!e.shiftKey){e.preventDefault();doUndo()}
+  else if(m&&(k==='y'||(k==='z'&&e.shiftKey))){e.preventDefault();doRedo()}
+  else if(m&&k==='c'&&!getSelection().toString()){e.preventDefault();copy()}
+  else if(m&&k==='s'){e.preventDefault();save()}
+  else if((e.key==='Delete'||e.key==='Backspace')&&sel>=0){e.preventDefault();doDel()}
+  else if(!m&&k==='a'){setTool('arrow')}
+  else if(!m&&k==='c'){setTool('caption')}
+  else if(!m&&k==='r'){setTool('hide')}
+  else if(e.key==='Enter'&&isCap(arrows[sel])){e.preventDefault();startEdit(sel,false)}
+  else if(e.key===']'){e.preventDefault();bump(2)}
+  else if(e.key==='['){e.preventDefault();bump(-2)}
+  else if(e.key==='Escape'){if(!panel.hidden)showPanel(false);else{sel=-1;render();btns()}}
+});
+const ro=new ResizeObserver(fit);ro.observe($('main'));
+
+syncUI();demo();
+window.arrowMarkup={loadBlob,setArrows(a){arrows=a.map(x=>({...DEF,...x}));sel=-1;render()},setSize,render,useBlank(w,h){img=null;setSize(w,h);arrows=[];render()}};
+
+if('serviceWorker' in navigator&&window.top===window.self){
+  navigator.serviceWorker.register('sw.js').catch(()=>{});
+  if(new URLSearchParams(location.search).has('shared')){
+    caches.open('shared').then(c=>c.match('shared-image').then(r=>{if(r){r.blob().then(loadBlob);c.delete('shared-image')}history.replaceState(null,'',location.pathname)})).catch(()=>{});
+  }
+}
+}
+</script>
+</body>
+</html>
