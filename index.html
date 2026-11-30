@@ -42,10 +42,13 @@ button[aria-expanded=true]{border-color:var(--acc)}
 @media(max-width:400px){.tools .tl{display:none}.tools button{padding:0 12px}}
 #ov.cap{cursor:text}
 #ov.sel{cursor:default}
-.ph-btn{position:absolute;left:50%;top:73%;transform:translate(-50%,-50%);z-index:3;min-height:46px;padding:0 24px;font-size:16px;font-weight:600;background:var(--acc);border-color:var(--acc);color:#1d1400;line-height:1}
-.x-btn{position:absolute;top:-13px;right:-13px;z-index:3;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;justify-content:center;font-size:22px;line-height:1;background:#2b2d31;color:#fff;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.ph-actions{position:absolute;left:50%;top:73%;transform:translate(-50%,-50%);z-index:3;display:flex;gap:12px;line-height:1}
+.ph-actions .btn,.ph-actions button{min-height:46px;padding:0 22px;font-size:16px;font-weight:600}
+.ph-paste{background:var(--acc);border-color:var(--acc);color:#1d1400}
+.ph-open{background:#fff;color:#1d1e20;border-color:#c4c7cc}
+main.has-x{padding-top:max(58px,clamp(10px,3vw,32px))}
+.x-btn{position:absolute;top:-48px;right:0;z-index:3;width:40px;height:40px;min-height:0;padding:0;border-radius:50%;justify-content:center;font-size:22px;line-height:1;background:#2b2d31;color:#fff;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
 .x-btn:hover{background:#000;border-color:#fff}
-@media(max-width:700px){.x-btn{top:6px;right:6px;width:40px;height:40px}}
 #pasteArea{min-height:84px;border:2px dashed var(--line);border-radius:8px;padding:12px;color:var(--mute);font-size:15px;display:grid;place-items:center;text-align:center;-webkit-user-select:text;user-select:text}
 #pasteArea:focus{outline:2px solid var(--acc);outline-offset:2px}
 .ghost{visibility:hidden} /* keeps its space so the image doesn't jump when controls hide */
@@ -91,7 +94,7 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-bottom-width
 </head>
 <body>
 <header>
-  <label class="btn" for="file">Open image</label><input id="file" type="file" accept="image/*">
+  <input id="file" type="file" accept="image/*">
   <button id="undo" title="Undo (Ctrl+Z)" disabled>Undo</button>
   <button id="redo" title="Redo (Ctrl+Y)" disabled>Redo</button>
   <button id="del" title="Delete selected item (Del)" disabled>Delete</button>
@@ -137,7 +140,7 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-bottom-width
 </header>
 <main id="main">
   <div class="stage" id="stage"><canvas id="cv"></canvas><canvas id="ov"></canvas><textarea id="ed" hidden spellcheck="true" aria-label="Caption text"></textarea>
-    <button id="pasteBig" class="ph-btn" hidden title="Paste a copied image">Paste image</button>
+    <div class="ph-actions" id="phActions" hidden><label class="btn ph-open" for="file">Open image</label><button id="pasteBig" class="ph-paste" title="Paste a copied image">Paste image</button></div>
     <button id="clearImg" class="x-btn" hidden title="Close this image (Undo brings it back)" aria-label="Close image">×</button></div>
   <div class="drop">Drop image to annotate</div>
 </main>
@@ -388,16 +391,18 @@ function placeholder(){
   g.strokeStyle='#c4c7cc';g.lineWidth=3;g.setLineDash([14,10]);g.beginPath();g.roundRect(40,40,880,460,18);g.stroke();
   g.textAlign='center';g.textBaseline='middle';
   g.fillStyle='#5f6368';g.font=(touch?'600 62px ':'600 40px ')+F;
-  g.fillText(touch?'Tap here to open an image':'Paste here (Ctrl-V)',480,own?(touch?190:200):(touch?235:250));
+  g.fillText(touch?'Open or paste an image':'Paste here (Ctrl-V)',480,touch?215:200);
   g.fillStyle='#80868b';g.font=(touch?'40px ':'26px ')+F;
-  g.fillText(touch?(own?'or paste a copied image':'or use Open image'):'or drop an image file here',480,own?(touch?268:255):(touch?315:305));
+  if(!touch)g.fillText('or drop an image file here',480,255);
   return PH=c;
 }
 function showPlaceholder(){img=placeholder();isPlaceholder=true;U=1;setSize(960,540);arrows=[];sel=-1}
 function demo(){showPlaceholder();undo=[];redo=[];render();btns()}
 // × on the image: back to the Paste screen (undoable)
 function clearImage(){finishEdit();if(tool==='crop')cancelCrop();if(isPlaceholder&&!arrows.length)return;snap();showPlaceholder();render();btns();toast('Image closed — Undo brings it back')}
-function stageBtns(){const own=window.top===window.self;$('pasteBig').hidden=!(isPlaceholder&&own&&tool!=='crop');$('clearImg').hidden=isPlaceholder||tool==='crop'}
+function stageBtns(){const own=window.top===window.self,ph=isPlaceholder&&tool!=='crop',x=!isPlaceholder&&tool!=='crop';
+  $('phActions').hidden=!ph;$('pasteBig').hidden=!own;
+  if($('clearImg').hidden===x){$('clearImg').hidden=!x;$('main').classList.toggle('has-x',x);fit()}}
 function loadBlob(blob){
   if(!blob||!/^image\//.test(blob.type))return toast('That file is not an image');
   const u=URL.createObjectURL(blob),im=new Image();
