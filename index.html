@@ -42,6 +42,12 @@ button[aria-expanded=true]{border-color:var(--acc)}
 @media(max-width:400px){.tools .tl{display:none}.tools button{padding:0 12px}}
 #ov.cap{cursor:text}
 #ov.sel{cursor:default}
+.ph-btn{position:absolute;left:50%;top:73%;transform:translate(-50%,-50%);z-index:3;min-height:46px;padding:0 24px;font-size:16px;font-weight:600;background:var(--acc);border-color:var(--acc);color:#1d1400;line-height:1}
+.x-btn{position:absolute;top:-13px;right:-13px;z-index:3;width:34px;height:34px;min-height:0;padding:0;border-radius:50%;justify-content:center;font-size:22px;line-height:1;background:#2b2d31;color:#fff;border:2px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.35)}
+.x-btn:hover{background:#000;border-color:#fff}
+@media(max-width:700px){.x-btn{top:6px;right:6px;width:40px;height:40px}}
+#pasteArea{min-height:84px;border:2px dashed var(--line);border-radius:8px;padding:12px;color:var(--mute);font-size:15px;display:grid;place-items:center;text-align:center;-webkit-user-select:text;user-select:text}
+#pasteArea:focus{outline:2px solid var(--acc);outline-offset:2px}
 .ghost{visibility:hidden} /* keeps its space so the image doesn't jump when controls hide */
 .cropbtn{min-height:44px;padding:0 18px}
 [hidden]{display:none!important}
@@ -107,6 +113,11 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-bottom-width
   <button id="share" hidden>Share</button>
   <button id="save" hidden>Save PNG</button>
   <button id="copy" class="primary" title="Copy image (Ctrl+C)">Copy image</button>
+  <div class="panel" id="pasteBox" hidden role="dialog" aria-label="Paste an image">
+    <h2 id="pasteMsg">Long-press the box below and choose Paste</h2>
+    <div id="pasteArea" contenteditable="true" spellcheck="false" aria-label="Paste area">Long-press here, then Paste</div>
+    <button id="pasteClose">Close</button>
+  </div>
   <div class="panel" id="set" hidden>
     <h2>Style — applies to the selected item and new ones</h2>
     <div class="grid">
@@ -125,7 +136,9 @@ kbd{font:inherit;font-size:12px;border:1px solid var(--line);border-bottom-width
   </div>
 </header>
 <main id="main">
-  <div class="stage" id="stage"><canvas id="cv"></canvas><canvas id="ov"></canvas><textarea id="ed" hidden spellcheck="true" aria-label="Caption text"></textarea></div>
+  <div class="stage" id="stage"><canvas id="cv"></canvas><canvas id="ov"></canvas><textarea id="ed" hidden spellcheck="true" aria-label="Caption text"></textarea>
+    <button id="pasteBig" class="ph-btn" hidden title="Paste a copied image">Paste image</button>
+    <button id="clearImg" class="x-btn" hidden title="Close this image (Undo brings it back)" aria-label="Close image">×</button></div>
   <div class="drop">Drop image to annotate</div>
 </main>
 <div class="hint" id="hint" aria-live="polite"></div>
@@ -143,13 +156,13 @@ const cv=document.getElementById('cv'),ov=document.getElementById('ov'),ctx=cv.g
 const $=id=>document.getElementById(id);
 let img=null,arrows=[],sel=-1,undo=[],redo=[],drag=null,tool='arrow',editing=null,edState=null;
 // Image scale: big photos and hi-res screenshots get proportionally bigger marks. Each item keeps the scale it was made with (u).
-let U=1;
+let U=1,isPlaceholder=false,lastPtr='mouse';
 const ed=document.getElementById('ed');
 
 function toast(t){const m=$('msg');m.textContent=t;m.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>m.classList.remove('show'),2600)}
-function state(){return{a:JSON.stringify(arrows),img}}
+function state(){return{a:JSON.stringify(arrows),img,U}}
 function snap(){undo.push(state());if(undo.length>200)undo.shift();redo=[];btns()}
-function restore(st){arrows=JSON.parse(st.a);if(st.img!==img){img=st.img;if(img)setSize(img.naturalWidth||img.width,img.naturalHeight||img.height)}if(tool==='crop')crop=null}
+function restore(st){arrows=JSON.parse(st.a);if(st.U)U=st.U;if(st.img!==img){img=st.img;isPlaceholder=img===PH;if(img)setSize(img.naturalWidth||img.width,img.naturalHeight||img.height)}if(tool==='crop')crop=null}
 function btns(){$('undo').disabled=!undo.length;$('redo').disabled=!redo.length;$('del').disabled=sel<0;ctxRows()}
 // Head size for arrows, tail width for captions: follows the selected item, or the current tool when nothing is selected.
 function ctxKind(){return sel>=0&&arrows[sel]?kindOf(arrows[sel]):(tool==='hide'?'hide':tool)}
@@ -249,7 +262,7 @@ function drawHide(g,h){
     sctx.imageSmoothingQuality='high';sctx.drawImage(tmp,0,0,small.width,small.height);g.imageSmoothingQuality='high';g.drawImage(small,sx,sy,tw,th)}
   g.restore();
 }
-function render(){
+function render(){stageBtns();
   ctx.clearRect(0,0,cv.width,cv.height);
   if(img)ctx.drawImage(img,0,0);else{ctx.fillStyle='#fff';ctx.fillRect(0,0,cv.width,cv.height)}
   arrows.forEach(a=>{const k=kindOf(a);k==='caption'?drawCaption(ctx,a):k==='hide'?drawHide(ctx,a):drawArrow(ctx,a)});
@@ -327,7 +340,7 @@ function bakeCrop(){
   snap();const x=Math.round(r.x),y=Math.round(r.y),c=document.createElement('canvas');c.width=Math.round(r.w);c.height=Math.round(r.h);
   const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);if(img)g.drawImage(img,-x,-y);
   arrows.forEach(a=>{const k=kindOf(a);if(k==='arrow'){a.x1-=x;a.y1-=y;a.x2-=x;a.y2-=y}else if(k==='caption'){a.x-=x;a.y-=y;a.tx-=x;a.ty-=y}else{a.x-=x;a.y-=y}});
-  img=c;setSize(c.width,c.height);crop=null;toast('Cropped — Undo brings the rest back');return true;
+  img=c;isPlaceholder=false;setSize(c.width,c.height);crop=null;toast('Cropped — Undo brings the rest back');return true;
 }
 function applyCrop(){
   if(tool!=='crop')return;if(!crop)return toast('Drag over the area you want to keep');
@@ -367,18 +380,28 @@ function fit(){
 }
 function setSize(w,h){cv.width=ov.width=w;cv.height=ov.height=h;fit()}
 
-function demo(){
-  setSize(960,540);const c=document.createElement('canvas');c.width=960;c.height=540;const g=c.getContext('2d');
+let PH=null; // the "Paste here" placeholder image
+function placeholder(){
+  if(PH)return PH;const c=document.createElement('canvas');c.width=960;c.height=540;const g=c.getContext('2d');
+  const touch=matchMedia('(pointer: coarse)').matches,own=window.top===window.self,F='system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';
   g.fillStyle='#fff';g.fillRect(0,0,960,540);
   g.strokeStyle='#c4c7cc';g.lineWidth=3;g.setLineDash([14,10]);g.beginPath();g.roundRect(40,40,880,460,18);g.stroke();
-  g.fillStyle='#5f6368';g.font='600 40px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('Paste here (Ctrl-V)',480,250);
-  g.font='26px system-ui,-apple-system,"Segoe UI",Roboto,sans-serif';g.fillStyle='#80868b';g.fillText('or drop an image file here',480,305);
-  img=c;arrows=[];sel=-1;undo=[];redo=[];render();btns();
+  g.textAlign='center';g.textBaseline='middle';
+  g.fillStyle='#5f6368';g.font=(touch?'600 62px ':'600 40px ')+F;
+  g.fillText(touch?'Tap here to open an image':'Paste here (Ctrl-V)',480,own?(touch?190:200):(touch?235:250));
+  g.fillStyle='#80868b';g.font=(touch?'40px ':'26px ')+F;
+  g.fillText(touch?(own?'or paste a copied image':'or use Open image'):'or drop an image file here',480,own?(touch?268:255):(touch?315:305));
+  return PH=c;
 }
+function showPlaceholder(){img=placeholder();isPlaceholder=true;U=1;setSize(960,540);arrows=[];sel=-1}
+function demo(){showPlaceholder();undo=[];redo=[];render();btns()}
+// × on the image: back to the Paste screen (undoable)
+function clearImage(){finishEdit();if(tool==='crop')cancelCrop();if(isPlaceholder&&!arrows.length)return;snap();showPlaceholder();render();btns();toast('Image closed — Undo brings it back')}
+function stageBtns(){const own=window.top===window.self;$('pasteBig').hidden=!(isPlaceholder&&own&&tool!=='crop');$('clearImg').hidden=isPlaceholder||tool==='crop'}
 function loadBlob(blob){
   if(!blob||!/^image\//.test(blob.type))return toast('That file is not an image');
   const u=URL.createObjectURL(blob),im=new Image();
-  im.onload=()=>{img=im;U=Math.max(1,Math.max(im.naturalWidth,im.naturalHeight)/1000);setSize(im.naturalWidth,im.naturalHeight);if(tool==='crop')crop=null;arrows=[];sel=-1;undo=[];redo=[];render();btns();toast(tool==='caption'?'Click to add a caption':'Drag from tail to point to draw an arrow')};
+  im.onload=()=>{img=im;isPlaceholder=false;showPasteBox(false);U=Math.max(1,Math.max(im.naturalWidth,im.naturalHeight)/1000);setSize(im.naturalWidth,im.naturalHeight);if(tool==='crop')crop=null;arrows=[];sel=-1;undo=[];redo=[];render();btns();toast(tool==='caption'?'Click to add a caption':'Drag from tail to point to draw an arrow')};
   im.onerror=()=>toast('Could not open that image');im.src=u;
 }
 
@@ -400,7 +423,7 @@ function hit(p){
   return null;
 }
 function newCaption(x,y,tx,ty){return{t:'caption',...pick(style,'caption'),u:U,text:'',x,y,tx,ty}}
-ov.addEventListener('pointerdown',e=>{
+ov.addEventListener('pointerdown',e=>{lastPtr=e.pointerType;
   if(e.button>0)return;
   if(tool==='crop'){ov.setPointerCapture(e.pointerId);const p=pt(e);cropDrag={mode:cropHit(p),start:p,orig:crop?{...crop}:null};return}
   if(editing){finishEdit(false);drag=null;return} // a click outside the text box just finishes typing
@@ -513,6 +536,25 @@ async function copy(){
   catch(e){toast('Copying images is blocked here — use Save PNG')}
 }
 const standalone=window.top===window.self; // saving and sharing only when running as its own app, not inside claude.ai
+// On a touch screen, tapping the empty "Paste here" canvas opens the image picker.
+ov.addEventListener('click',()=>{if(isPlaceholder&&!arrows.length&&lastPtr!=='mouse'&&(tool==='arrow'||tool==='select'))$('file').click()});
+/* Paste button: reads an image from the clipboard (Brave/Chrome ask once for permission).
+   If that's blocked, a small box takes a long-press Paste or an image from the keyboard's clipboard instead. */
+function showPasteBox(on,msg){const b=$('pasteBox');if(!b)return;b.hidden=!on;if(on){$('pasteMsg').textContent=msg||'Long-press the box below and choose Paste';const a=$('pasteArea');a.textContent='Long-press here, then Paste';a.focus()}}
+async function pasteFromClipboard(){
+  finishEdit();
+  if(!navigator.clipboard||!navigator.clipboard.read)return showPasteBox(true,'This browser can\'t read the clipboard directly. Long-press the box and choose Paste');
+  try{
+    const items=await navigator.clipboard.read();
+    for(const it of items){const t=it.types.find(x=>x.startsWith('image/'));if(t){const b=await it.getType(t);return loadBlob(b.type?b:new Blob([b],{type:t}))}}
+    toast('No image on the clipboard — copy a screenshot first');
+  }catch(e){showPasteBox(true,'Clipboard access was blocked. Long-press the box and choose Paste, or allow clipboard access in site settings')}
+}
+$('pasteArea').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();showPasteBox(false)}});
+$('pasteBig').onclick=pasteFromClipboard;$('clearImg').onclick=clearImage;$('pasteClose').onclick=()=>showPasteBox(false);
+$('pasteArea').addEventListener('paste',e=>{const it=[...(e.clipboardData?.items||[])].find(i=>i.type.startsWith('image/'));if(!it){e.preventDefault();e.stopPropagation();toast('That wasn\'t an image — copy a screenshot first')}});
+$('pasteArea').addEventListener('input',()=>{const im=$('pasteArea').querySelector('img');if(im&&im.src){fetch(im.src).then(r=>r.blob()).then(loadBlob).catch(()=>toast('Could not read that image'))}$('pasteArea').textContent='Long-press here, then Paste'});
+document.addEventListener('pointerdown',e=>{if(!$('pasteBox').hidden&&!e.target.closest('#pasteBox')&&e.target!==$('pasteBig'))showPasteBox(false)});
 async function save(){
   if(!standalone)return;
   const b=await blob(),name='markup-'+new Date().toISOString().slice(0,19).replace(/[:T]/g,'-')+'.png';
@@ -536,6 +578,7 @@ main.addEventListener('dragover',e=>{e.preventDefault();main.classList.add('over
 main.addEventListener('dragleave',e=>{if(e.target===main||!main.contains(e.relatedTarget))main.classList.remove('over')});
 main.addEventListener('drop',e=>{e.preventDefault();main.classList.remove('over');const f=[...e.dataTransfer.files].find(f=>f.type.startsWith('image/'));if(f)loadBlob(f)});
 document.addEventListener('keydown',e=>{
+  if(e.target.isContentEditable)return;
   if(/INPUT|TEXTAREA/.test(e.target.tagName)&&e.target.type!=='range'&&e.target.type!=='checkbox')return;
   const m=e.ctrlKey||e.metaKey,k=e.key.toLowerCase();
   if(m&&k==='z'&&!e.shiftKey){e.preventDefault();doUndo()}
@@ -553,6 +596,7 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='Enter'&&isCap(arrows[sel])){e.preventDefault();startEdit(sel,false)}
   else if(e.key===']'){e.preventDefault();bump(2)}
   else if(e.key==='['){e.preventDefault();bump(-2)}
+  else if(e.key==='Escape'&&!$('pasteBox').hidden){showPasteBox(false)}
   else if(e.key==='Escape'){if(!$('swatches').hidden)showColors(false);else if(!panel.hidden)showPanel(false);else{sel=-1;render();btns()}}
 });
 const ro=new ResizeObserver(fit);ro.observe($('main'));
